@@ -1555,6 +1555,7 @@ fun DashboardTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("dashboard_list")
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
