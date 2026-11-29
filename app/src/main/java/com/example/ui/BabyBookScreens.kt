@@ -1,0 +1,1786 @@
+package com.example.ui
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Environment
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.*
+import com.example.ui.theme.*
+import com.example.viewmodel.BabyViewModel
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.*
+
+// ==========================================
+// WHO Percentile Standards Data Service
+// ==========================================
+data class WhoDataPoint(val month: Int, val p3: Float, val p50: Float, val p97: Float)
+
+object WhoDataService {
+    val weightMale = listOf(
+        WhoDataPoint(0, 2.5f, 3.3f, 4.2f),
+        WhoDataPoint(1, 3.2f, 4.5f, 5.7f),
+        WhoDataPoint(2, 4.0f, 5.6f, 7.0f),
+        WhoDataPoint(3, 4.7f, 6.4f, 8.0f),
+        WhoDataPoint(4, 5.3f, 7.0f, 8.7f),
+        WhoDataPoint(5, 5.8f, 7.5f, 9.3f),
+        WhoDataPoint(6, 6.2f, 7.9f, 9.8f),
+        WhoDataPoint(7, 6.5f, 8.3f, 10.3f),
+        WhoDataPoint(8, 6.9f, 8.6f, 10.7f),
+        WhoDataPoint(9, 7.1f, 8.9f, 11.0f),
+        WhoDataPoint(10, 7.4f, 9.2f, 11.4f),
+        WhoDataPoint(11, 7.6f, 9.4f, 11.7f),
+        WhoDataPoint(12, 7.8f, 9.6f, 12.0f)
+    )
+
+    val heightMale = listOf(
+        WhoDataPoint(0, 46.1f, 49.9f, 53.7f),
+        WhoDataPoint(1, 50.8f, 54.7f, 58.6f),
+        WhoDataPoint(2, 54.4f, 58.4f, 62.4f),
+        WhoDataPoint(3, 57.3f, 61.4f, 65.5f),
+        WhoDataPoint(4, 59.7f, 63.9f, 68.0f),
+        WhoDataPoint(5, 61.7f, 65.9f, 70.1f),
+        WhoDataPoint(6, 63.3f, 67.6f, 71.9f),
+        WhoDataPoint(7, 64.8f, 69.2f, 73.5f),
+        WhoDataPoint(8, 66.2f, 70.6f, 75.0f),
+        WhoDataPoint(9, 67.5f, 72.0f, 76.5f),
+        WhoDataPoint(10, 68.7f, 73.3f, 77.9f),
+        WhoDataPoint(11, 69.9f, 74.5f, 79.2f),
+        WhoDataPoint(12, 71.0f, 75.7f, 80.5f)
+    )
+
+    val headMale = listOf(
+        WhoDataPoint(0, 32.1f, 34.5f, 36.9f),
+        WhoDataPoint(1, 35.1f, 37.3f, 39.5f),
+        WhoDataPoint(2, 36.9f, 39.1f, 41.3f),
+        WhoDataPoint(3, 38.3f, 40.5f, 42.7f),
+        WhoDataPoint(4, 39.4f, 41.6f, 43.8f),
+        WhoDataPoint(5, 40.3f, 42.6f, 44.8f),
+        WhoDataPoint(6, 41.1f, 43.3f, 45.6f),
+        WhoDataPoint(7, 41.8f, 44.0f, 46.3f),
+        WhoDataPoint(8, 42.4f, 44.5f, 46.9f),
+        WhoDataPoint(9, 42.9f, 45.0f, 47.4f),
+        WhoDataPoint(10, 43.3f, 45.4f, 47.8f),
+        WhoDataPoint(11, 43.7f, 45.8f, 48.2f),
+        WhoDataPoint(12, 44.0f, 46.1f, 48.5f)
+    )
+
+    val weightFemale = listOf(
+        WhoDataPoint(0, 2.4f, 3.2f, 4.2f),
+        WhoDataPoint(1, 3.0f, 4.0f, 5.5f),
+        WhoDataPoint(2, 3.7f, 4.7f, 6.6f),
+        WhoDataPoint(3, 4.2f, 5.4f, 7.5f),
+        WhoDataPoint(4, 4.8f, 6.0f, 8.2f),
+        WhoDataPoint(5, 5.3f, 6.7f, 8.8f),
+        WhoDataPoint(6, 5.7f, 7.3f, 9.3f),
+        WhoDataPoint(7, 6.1f, 7.9f, 9.8f),
+        WhoDataPoint(8, 6.4f, 8.4f, 10.2f),
+        WhoDataPoint(9, 6.6f, 8.9f, 10.5f),
+        WhoDataPoint(10, 6.9f, 9.3f, 10.9f),
+        WhoDataPoint(11, 7.1f, 9.7f, 11.2f),
+        WhoDataPoint(12, 7.3f, 10.0f, 11.5f)
+    )
+
+    val heightFemale = listOf(
+        WhoDataPoint(0, 45.4f, 49.1f, 52.9f),
+        WhoDataPoint(1, 49.8f, 53.7f, 57.6f),
+        WhoDataPoint(2, 53.0f, 57.1f, 61.1f),
+        WhoDataPoint(3, 55.6f, 59.8f, 64.0f),
+        WhoDataPoint(4, 57.8f, 62.1f, 66.4f),
+        WhoDataPoint(5, 59.6f, 64.0f, 68.5f),
+        WhoDataPoint(6, 61.2f, 65.7f, 70.3f),
+        WhoDataPoint(7, 62.7f, 67.3f, 71.9f),
+        WhoDataPoint(8, 64.0f, 68.7f, 73.5f),
+        WhoDataPoint(9, 65.3f, 70.1f, 75.0f),
+        WhoDataPoint(10, 66.5f, 71.5f, 76.4f),
+        WhoDataPoint(11, 67.7f, 72.8f, 77.8f),
+        WhoDataPoint(12, 68.9f, 74.0f, 79.2f)
+    )
+
+    val headFemale = listOf(
+        WhoDataPoint(0, 31.7f, 33.9f, 36.1f),
+        WhoDataPoint(1, 34.3f, 36.5f, 38.7f),
+        WhoDataPoint(2, 35.8f, 38.0f, 40.3f),
+        WhoDataPoint(3, 37.1f, 39.3f, 41.5f),
+        WhoDataPoint(4, 38.1f, 40.3f, 42.6f),
+        WhoDataPoint(5, 38.9f, 41.2f, 43.4f),
+        WhoDataPoint(6, 39.6f, 41.9f, 44.2f),
+        WhoDataPoint(7, 40.2f, 42.5f, 44.8f),
+        WhoDataPoint(8, 40.7f, 43.1f, 45.4f),
+        WhoDataPoint(9, 41.2f, 43.6f, 45.9f),
+        WhoDataPoint(10, 41.6f, 44.0f, 46.3f),
+        WhoDataPoint(11, 42.0f, 44.4f, 46.7f),
+        WhoDataPoint(12, 42.3f, 44.7f, 47.0f)
+    )
+}
+
+// Helper to save drawables as local physical files
+fun copyDrawableToPhotosFolder(context: Context, resId: Int, name: String): File {
+    val dir = File(context.filesDir, "photos")
+    if (!dir.exists()) {
+        dir.mkdirs()
+    }
+    val file = File(dir, "$name.jpg")
+    if (!file.exists()) {
+        try {
+            val bitmap = BitmapFactory.decodeResource(context.resources, resId)
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+    return file
+}
+
+fun getPhotoPainterOrPath(context: Context, localPath: String): Any {
+    return when (localPath) {
+        "baby_smiling" -> R.drawable.baby_smiling
+        "baby_sleeping" -> R.drawable.baby_sleeping
+        "baby_playing" -> R.drawable.baby_playing
+        else -> {
+            val file = File(context.filesDir, "photos/$localPath.jpg")
+            if (file.exists()) file else R.drawable.baby_smiling
+        }
+    }
+}
+
+// ==========================================
+// 1. GROWTH RECORD SCREEN WITH WHO PERCENTILES
+// ==========================================
+enum class ChartType { WEIGHT, HEIGHT, HEAD }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GrowthScreen(
+    profile: BabyProfile?,
+    records: List<GrowthRecord>,
+    onBackClick: () -> Unit,
+    onAddRecord: (timestamp: Long, weight: Double, height: Double, head: Double, note: String?) -> Unit,
+    onDeleteRecord: (Long) -> Unit
+) {
+    var selectedChart by remember { mutableStateOf(ChartType.WEIGHT) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    val birthDate = profile?.birthDateTimestamp ?: System.currentTimeMillis()
+    val isMale = profile?.isMale ?: true
+    val whoList = when (selectedChart) {
+        ChartType.WEIGHT -> if (isMale) WhoDataService.weightMale else WhoDataService.weightFemale
+        ChartType.HEIGHT -> if (isMale) WhoDataService.heightMale else WhoDataService.heightFemale
+        ChartType.HEAD -> if (isMale) WhoDataService.headMale else WhoDataService.headFemale
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Grafici di Crescita 📈", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("add_growth_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Aggiungi Misura")
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                // Segmented buttons
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    val items = listOf(
+                        ChartType.WEIGHT to "Peso",
+                        ChartType.HEIGHT to "Altezza",
+                        ChartType.HEAD to "Testa"
+                    )
+                    items.forEach { (type, label) ->
+                        val selected = selectedChart == type
+                        Button(
+                            onClick = { selectedChart = type },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            elevation = if (selected) ButtonDefaults.buttonElevation(defaultElevation = 2.dp) else ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+
+            // Interactive Custom Percentile Chart
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .testTag("percentile_chart_card"),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PercentileChartCanvas(
+                            records = records,
+                            whoPoints = whoList,
+                            birthTimestamp = birthDate,
+                            chartType = selectedChart
+                        )
+                    }
+                }
+            }
+
+            // Delta analysis and stats
+            item {
+                val latest = records.lastOrNull()
+                val previous = if (records.size > 1) records[records.size - 2] else null
+
+                if (latest != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Ultima Misurazione", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = when (selectedChart) {
+                                        ChartType.WEIGHT -> "${String.format(Locale.US, "%.2f", latest.weightKg)} kg"
+                                        ChartType.HEIGHT -> "${String.format(Locale.US, "%.1f", latest.heightCm)} cm"
+                                        ChartType.HEAD -> "${String.format(Locale.US, "%.1f", latest.headCircumferenceCm)} cm"
+                                    },
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            if (previous != null) {
+                                val delta = when (selectedChart) {
+                                    ChartType.WEIGHT -> latest.weightKg - previous.weightKg
+                                    ChartType.HEIGHT -> latest.heightCm - previous.heightCm
+                                    ChartType.HEAD -> latest.headCircumferenceCm - previous.headCircumferenceCm
+                                }
+                                val sign = if (delta >= 0) "↑ +" else "↓ "
+                                Card(
+                                    shape = CircleShape,
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (delta >= 0) AccentPappa else AccentCheckup
+                                    )
+                                ) {
+                                    Text(
+                                        text = "$sign${String.format(Locale.US, "%.2f", delta)}",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            "Nessun record inserito. Clicca il tasto '+' per registrare peso e altezza.",
+                            modifier = Modifier.padding(16.dp),
+                            textAlign = TextAlign.Center,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+
+            // Records History list
+            item {
+                Text("Storico Misurazioni 📏", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onBackground)
+            }
+
+            items(records.reversed()) { record ->
+                val sdf = SimpleDateFormat("dd MMM yyyy", Locale.ITALIAN)
+                val dateStr = sdf.format(Date(record.timestamp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(dateStr, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("⚖️ ${record.weightKg} kg", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("📏 ${record.heightCm} cm", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("🧠 ${record.headCircumferenceCm} cm", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (!record.note.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text("📝 ${record.note}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
+                        IconButton(onClick = { onDeleteRecord(record.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Elimina record", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+            item { Spacer(modifier = Modifier.height(40.dp)) }
+        }
+    }
+
+    if (showAddDialog) {
+        var weightStr by remember { mutableStateOf("") }
+        var heightStr by remember { mutableStateOf("") }
+        var headStr by remember { mutableStateOf("") }
+        var noteStr by remember { mutableStateOf("") }
+
+        Dialog(onDismissRequest = { showAddDialog = false }) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text("Aggiungi Misurazione 👶", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                    OutlinedTextField(
+                        value = weightStr,
+                        onValueChange = { weightStr = it },
+                        label = { Text("Peso (kg)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("weight_input")
+                    )
+
+                    OutlinedTextField(
+                        value = heightStr,
+                        onValueChange = { heightStr = it },
+                        label = { Text("Altezza (cm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("height_input")
+                    )
+
+                    OutlinedTextField(
+                        value = headStr,
+                        onValueChange = { headStr = it },
+                        label = { Text("Circonferenza Cranica (cm)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("head_input")
+                    )
+
+                    OutlinedTextField(
+                        value = noteStr,
+                        onValueChange = { noteStr = it },
+                        label = { Text("Note (es. Visita 4 mesi)") },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showAddDialog = false }) {
+                            Text("Annulla")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val w = weightStr.toDoubleOrNull() ?: 0.0
+                                val h = heightStr.toDoubleOrNull() ?: 0.0
+                                val head = headStr.toDoubleOrNull() ?: 0.0
+                                if (w > 0.0 && h > 0.0) {
+                                    onAddRecord(System.currentTimeMillis(), w, h, head, noteStr)
+                                    showAddDialog = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text("Salva")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PercentileChartCanvas(
+    records: List<GrowthRecord>,
+    whoPoints: List<WhoDataPoint>,
+    birthTimestamp: Long,
+    chartType: ChartType
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val outlineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("growth_canvas")
+    ) {
+        val width = size.width
+        val height = size.height
+
+        // Padding constants
+        val padL = 45f
+        val padR = 25f
+        val padT = 30f
+        val padB = 40f
+
+        val graphW = width - padL - padR
+        val graphH = height - padT - padB
+
+        // WHO Range calculation
+        val minX = 0f
+        val maxX = 12f // 12 Months
+        val minY = whoPoints.first().p3 * 0.8f
+        val maxY = whoPoints.last().p97 * 1.1f
+
+        // Helper to project X, Y coordinates to canvas
+        fun getCanvasX(month: Float): Float {
+            return padL + ((month - minX) / (maxX - minX)) * graphW
+        }
+
+        fun getCanvasY(value: Float): Float {
+            return padT + (1f - ((value - minY) / (maxY - minY))) * graphH
+        }
+
+        // 1. Draw horizontal background grid
+        val gridYSteps = 5
+        for (i in 0..gridYSteps) {
+            val yVal = minY + i * (maxY - minY) / gridYSteps
+            val cy = getCanvasY(yVal)
+            drawLine(
+                color = outlineColor.copy(alpha = 0.15f),
+                start = Offset(padL, cy),
+                end = Offset(width - padR, cy),
+                strokeWidth = 2f
+            )
+        }
+
+        // Draw vertical background grid (months)
+        for (m in 0..12 step 2) {
+            val cx = getCanvasX(m.toFloat())
+            drawLine(
+                color = outlineColor.copy(alpha = 0.15f),
+                start = Offset(cx, padT),
+                end = Offset(cx, height - padB),
+                strokeWidth = 2f
+            )
+        }
+
+        // 2. Draw WHO shaded area P3-P97
+        val shadedAreaPath = Path().apply {
+            moveTo(getCanvasX(whoPoints[0].month.toFloat()), getCanvasY(whoPoints[0].p3))
+            for (p in whoPoints) {
+                lineTo(getCanvasX(p.month.toFloat()), getCanvasY(p.p3))
+            }
+            for (p in whoPoints.reversed()) {
+                lineTo(getCanvasX(p.month.toFloat()), getCanvasY(p.p97))
+            }
+            close()
+        }
+        drawPath(
+            path = shadedAreaPath,
+            color = primaryColor.copy(alpha = 0.08f)
+        )
+
+        // 3. Draw WHO Percentile Curves (P3, P50, P97)
+        val p3Path = Path()
+        val p50Path = Path()
+        val p97Path = Path()
+
+        whoPoints.forEachIndexed { idx, p ->
+            val cx = getCanvasX(p.month.toFloat())
+            if (idx == 0) {
+                p3Path.moveTo(cx, getCanvasY(p.p3))
+                p50Path.moveTo(cx, getCanvasY(p.p50))
+                p97Path.moveTo(cx, getCanvasY(p.p97))
+            } else {
+                p3Path.lineTo(cx, getCanvasY(p.p3))
+                p50Path.lineTo(cx, getCanvasY(p.p50))
+                p97Path.lineTo(cx, getCanvasY(p.p97))
+            }
+        }
+
+        drawPath(
+            path = p3Path,
+            color = primaryColor.copy(alpha = 0.4f),
+            style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f))
+        )
+        drawPath(
+            path = p50Path,
+            color = primaryColor.copy(alpha = 0.6f),
+            style = Stroke(width = 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f))
+        )
+        drawPath(
+            path = p97Path,
+            color = primaryColor.copy(alpha = 0.4f),
+            style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f))
+        )
+
+        // 4. Draw Baby's actual records
+        if (records.isNotEmpty()) {
+            val babyPath = Path()
+            val points = mutableListOf<Offset>()
+
+            records.forEachIndexed { idx, record ->
+                // calculate age in months for the record
+                val ageMonths = (((record.timestamp - birthTimestamp) / (30.4375 * 24.0 * 60.0 * 60.0 * 1000.0)).coerceAtLeast(0.0)).toFloat()
+                val value = when (chartType) {
+                    ChartType.WEIGHT -> record.weightKg.toFloat()
+                    ChartType.HEIGHT -> record.heightCm.toFloat()
+                    ChartType.HEAD -> record.headCircumferenceCm.toFloat()
+                }
+
+                val cx = getCanvasX(ageMonths)
+                val cy = getCanvasY(value)
+                points.add(Offset(cx, cy))
+
+                if (idx == 0) {
+                    babyPath.moveTo(cx, cy)
+                } else {
+                    babyPath.lineTo(cx, cy)
+                }
+            }
+
+            drawPath(
+                path = babyPath,
+                color = primaryColor,
+                style = Stroke(width = 8f, cap = StrokeCap.Round)
+            )
+
+            // Draw circular dot at each baby point
+            points.forEach { pt ->
+                drawCircle(
+                    color = primaryColor,
+                    radius = 12f,
+                    center = pt
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 6f,
+                    center = pt
+                )
+            }
+        }
+
+        // 5. Draw axes lines
+        drawLine(
+            color = outlineColor,
+            start = Offset(padL, padT),
+            end = Offset(padL, height - padB),
+            strokeWidth = 3f
+        )
+        drawLine(
+            color = outlineColor,
+            start = Offset(padL, height - padB),
+            end = Offset(width - padR, height - padB),
+            strokeWidth = 3f
+        )
+    }
+}
+
+
+// ==========================================
+// 2. TIMELINE OF EVOLUTIONARY MILESTONES
+// ==========================================
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MilestoneTimelineScreen(
+    milestones: List<Milestone>,
+    onBackClick: () -> Unit,
+    onAddMilestone: (title: String, description: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit,
+    onDeleteMilestone: (Long) -> Unit,
+    onUpdateMilestone: (Milestone) -> Unit
+) {
+    var showAddDialog by remember { mutableStateOf(false) }
+    var selectedMilestoneForDetails by remember { mutableStateOf<Milestone?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Libro dei Ricordi 🌟", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("add_milestone_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Nuovo Ricordo")
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        if (milestones.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Crea una pietra miliare toccando il tasto +.")
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item { Spacer(modifier = Modifier.height(12.dp)) }
+                items(milestones) { item ->
+                    MilestoneTimelineItem(
+                        item = item,
+                        onClick = { selectedMilestoneForDetails = item }
+                    )
+                }
+                item { Spacer(modifier = Modifier.height(80.dp)) }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddMilestoneDialog(
+            onDismiss = { showAddDialog = false },
+            onSave = { t, d, c, ts, p, isSugg ->
+                onAddMilestone(t, d, c, ts, p, isSugg)
+                showAddDialog = false
+            }
+        )
+    }
+
+    if (selectedMilestoneForDetails != null) {
+        val mil = selectedMilestoneForDetails!!
+        MilestoneDetailDialog(
+            milestone = mil,
+            onDismiss = { selectedMilestoneForDetails = null },
+            onDelete = {
+                onDeleteMilestone(mil.id)
+                selectedMilestoneForDetails = null
+            },
+            onUpdate = { updated ->
+                onUpdateMilestone(updated)
+                selectedMilestoneForDetails = null
+            }
+        )
+    }
+}
+
+@Composable
+fun MilestoneTimelineItem(item: Milestone, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val color = when (item.category) {
+        "MOTORIO" -> AccentPappa
+        "COGNITIVO" -> AccentNanna
+        "SOCIALE" -> AccentPannolino
+        else -> AccentCheckup
+    }
+    val emoji = when (item.category) {
+        "MOTORIO" -> "🏃"
+        "COGNITIVO" -> "🧠"
+        "SOCIALE" -> "👋"
+        else -> "🗣️"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Timeline bullet with connecting line drawing
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(48.dp)
+        ) {
+            Card(
+                shape = CircleShape,
+                colors = CardDefaults.cardColors(containerColor = color),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(emoji, fontSize = 20.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            // vertical line dash or line
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(60.dp)
+                    .background(color.copy(alpha = 0.3f), RoundedCornerShape(2.dp))
+            )
+        }
+
+        // Timeline item description card
+        Card(
+            modifier = Modifier
+                .weight(1f)
+                .testTag("milestone_card"),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = if (item.isAiSuggested) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface
+            ),
+            border = if (item.isAiSuggested) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) else null
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (item.isAiSuggested) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                "🎯 Tra poco",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                val sdf = SimpleDateFormat("dd MMMM yyyy", Locale.ITALIAN)
+                Text(
+                    text = sdf.format(Date(item.timestamp)),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (!item.description.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = item.description,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (item.photoPaths.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val imgSource = getPhotoPainterOrPath(context, item.photoPaths)
+                    if (imgSource is Int) {
+                        Image(
+                            painter = painterResource(imgSource),
+                            contentDescription = "Milestone photo",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        AsyncImage(
+                            model = imgSource,
+                            contentDescription = "Milestone photo",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddMilestoneDialog(
+    onDismiss: () -> Unit,
+    onSave: (title: String, desc: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("MOTORIO") }
+    var photoPaths by remember { mutableStateOf("") }
+
+    val categories = listOf("MOTORIO", "COGNITIVO", "SOCIALE", "LINGUAGGIO")
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text("Registra Pietra Miliare 🌟", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Nome Pietra Miliare (es. Primi passi)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("milestone_title_input")
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Racconto / Diario (opzionale)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Seleziona Categoria", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    categories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = cat },
+                            label = { Text(cat) }
+                        )
+                    }
+                }
+
+                Text("Aggiungi Foto", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    val context = LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            photoPaths = "baby_smiling"
+                            Toast.makeText(context, "Foto Sorridente Aggiunta!", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("😊 Sorriso")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            photoPaths = "baby_playing"
+                            Toast.makeText(context, "Foto Gioco Aggiunta!", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("🧸 Gioco")
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Annulla")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                onSave(title, description, selectedCategory, System.currentTimeMillis(), photoPaths, false)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Salva")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MilestoneDetailDialog(
+    milestone: Milestone,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onUpdate: (Milestone) -> Unit
+) {
+    val context = LocalContext.current
+    var isEditing by remember { mutableStateOf(false) }
+
+    // Editable States
+    var editedTitle by remember { mutableStateOf(milestone.title) }
+    var editedDesc by remember { mutableStateOf(milestone.description ?: "") }
+    var editedCategory by remember { mutableStateOf(milestone.category) }
+    var editedTimestamp by remember { mutableStateOf(milestone.timestamp) }
+
+    val categories = listOf("MOTORIO", "COGNITIVO", "SOCIALE", "LINGUAGGIO")
+    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.ITALIAN) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (!isEditing) {
+                    // ==================== VIEW MODE ====================
+                    Text(
+                        text = milestone.title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
+                    )
+
+                    val sdf = SimpleDateFormat("EEEE dd MMMM yyyy", Locale.ITALIAN)
+                    Text(
+                        text = sdf.format(Date(milestone.timestamp)),
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = milestone.category,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+
+                    if (milestone.photoPaths.isNotBlank()) {
+                        val imgSource = getPhotoPainterOrPath(context, milestone.photoPaths)
+                        if (imgSource is Int) {
+                            Image(
+                                painter = painterResource(imgSource),
+                                contentDescription = "Milestone photo detail",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            AsyncImage(
+                                model = imgSource,
+                                contentDescription = "Milestone photo detail",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+
+                    if (!milestone.description.isNullOrBlank()) {
+                        Text(
+                            text = milestone.description,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = onDelete,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Elimina")
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Elimina")
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { isEditing = true }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Modifica", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Modifica")
+                            }
+                            Button(onClick = onDismiss) {
+                                Text("Chiudi")
+                            }
+                        }
+                    }
+                } else {
+                    // ==================== EDIT MODE ====================
+                    Text(
+                        text = "Modifica Ricordo 📝",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    OutlinedTextField(
+                        value = editedTitle,
+                        onValueChange = { editedTitle = it },
+                        label = { Text("Titolo") },
+                        modifier = Modifier.fillMaxWidth().testTag("edit_milestone_title"),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = editedDesc,
+                        onValueChange = { editedDesc = it },
+                        label = { Text("Descrizione / Racconto") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    // Date Select
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Data",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                .clickable {
+                                    val calendar = Calendar.getInstance().apply { timeInMillis = editedTimestamp }
+                                    android.app.DatePickerDialog(
+                                        context,
+                                        { _, year, month, dayOfMonth ->
+                                            val newCal = Calendar.getInstance().apply {
+                                                set(Calendar.YEAR, year)
+                                                set(Calendar.MONTH, month)
+                                                set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                                            }
+                                            editedTimestamp = newCal.timeInMillis
+                                        },
+                                        calendar.get(Calendar.YEAR),
+                                        calendar.get(Calendar.MONTH),
+                                        calendar.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = dateFormat.format(Date(editedTimestamp)),
+                                    fontSize = 14.sp
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.CalendarToday,
+                                    contentDescription = "Cambia data",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    // Category FilterChips
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Categoria",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            categories.forEach { cat ->
+                                FilterChip(
+                                    selected = editedCategory == cat,
+                                    onClick = { editedCategory = cat },
+                                    label = { Text(cat, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { isEditing = false }) {
+                            Text("Annulla")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                if (editedTitle.trim().isNotEmpty()) {
+                                    onUpdate(
+                                        milestone.copy(
+                                            title = editedTitle.trim(),
+                                            description = if (editedDesc.trim().isEmpty()) null else editedDesc.trim(),
+                                            category = editedCategory,
+                                            timestamp = editedTimestamp
+                                        )
+                                    )
+                                    isEditing = false
+                                } else {
+                                    Toast.makeText(context, "Il titolo non può essere vuoto", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = "Salva", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Salva")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==========================================
+// 3. DIARIO FOTOGRAFICO (PHOTO BOOK ALBUM)
+// ==========================================
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhotoBookScreen(
+    photos: List<PhotoEntry>,
+    onBackClick: () -> Unit,
+    onAddPhoto: (localPath: String, caption: String?, tag: String) -> Unit,
+    onDeletePhoto: (Long) -> Unit
+) {
+    var selectedTagFilter by remember { mutableStateOf<String?>("TUTTI") }
+    var selectedPhotoDetail by remember { mutableStateOf<PhotoEntry?>(null) }
+    var showCameraSimDialog by remember { mutableStateOf(false) }
+
+    val tags = listOf("TUTTI", "MILESTONE", "QUOTIDIANO", "MEDICO", "FAMIGLIA")
+    val filteredPhotos = if (selectedTagFilter == "TUTTI") photos else photos.filter { it.tag == selectedTagFilter }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Album di Noah 📸", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showCameraSimDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("camera_scatto_fab")
+            ) {
+                Icon(Icons.Default.CameraAlt, contentDescription = "Scatta Foto")
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            // Horizontal Tag Filter Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tags.forEach { tag ->
+                    val selected = selectedTagFilter == tag
+                    FilterChip(
+                        selected = selected,
+                        onClick = { selectedTagFilter = tag },
+                        label = { Text(tag) }
+                    )
+                }
+            }
+
+            if (filteredPhotos.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Nessuna foto inserita in questo album.")
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filteredPhotos) { photo ->
+                        PhotoBookGridItem(
+                            photo = photo,
+                            onClick = { selectedPhotoDetail = photo }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCameraSimDialog) {
+        CameraSimulatorDialog(
+            onDismiss = { showCameraSimDialog = false },
+            onCapture = { simId, caption, tag ->
+                onAddPhoto(simId, caption, tag)
+                showCameraSimDialog = false
+            }
+        )
+    }
+
+    if (selectedPhotoDetail != null) {
+        val ph = selectedPhotoDetail!!
+        PhotoDetailDialog(
+            photo = ph,
+            onDismiss = { selectedPhotoDetail = null },
+            onDelete = {
+                onDeletePhoto(ph.id)
+                selectedPhotoDetail = null
+            }
+        )
+    }
+}
+
+@Composable
+fun PhotoBookGridItem(photo: PhotoEntry, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val imgSource = getPhotoPainterOrPath(context, photo.localPath)
+
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("photo_grid_item")
+    ) {
+        if (imgSource is Int) {
+            Image(
+                painter = painterResource(imgSource),
+                contentDescription = "Photo thumbnail",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            AsyncImage(
+                model = imgSource,
+                contentDescription = "Photo thumbnail",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+
+        // Tag label overlay in bottom
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.4f))
+                .align(Alignment.BottomCenter)
+                .padding(vertical = 4.dp)
+        ) {
+            Text(
+                text = photo.tag,
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+fun CameraSimulatorDialog(
+    onDismiss: () -> Unit,
+    onCapture: (simId: String, caption: String?, tag: String) -> Unit
+) {
+    var captionText by remember { mutableStateOf("") }
+    var selectedTag by remember { mutableStateOf("QUOTIDIANO") }
+    var selectedScenario by remember { mutableStateOf("baby_smiling") }
+
+    val tags = listOf("QUOTIDIANO", "MILESTONE", "MEDICO", "FAMIGLIA")
+    val scenarios = listOf(
+        "baby_smiling" to "😊 Noah che Sorride",
+        "baby_sleeping" to "😴 Noah che Dorme",
+        "baby_playing" to "🧸 Noah che Gioca"
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text("Simula Scatto Fotocamera 📸", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                Text("Seleziona Cosa Fotografare:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                scenarios.forEach { (scenId, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (selectedScenario == scenId) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { selectedScenario = scenId }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = selectedScenario == scenId, onClick = { selectedScenario = scenId })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(label, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = captionText,
+                    onValueChange = { captionText = it },
+                    label = { Text("Didascalia della foto") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("photo_caption_input")
+                )
+
+                Text("Seleziona Tag", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tags.forEach { tag ->
+                        FilterChip(
+                            selected = selectedTag == tag,
+                            onClick = { selectedTag = tag },
+                            label = { Text(tag) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Annulla")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onCapture(selectedScenario, captionText.ifEmpty { null }, selectedTag)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Scatta!")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PhotoDetailDialog(
+    photo: PhotoEntry,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    val imgSource = getPhotoPainterOrPath(context, photo.localPath)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(240.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    if (imgSource is Int) {
+                        Image(
+                            painter = painterResource(imgSource),
+                            contentDescription = "Photo detail",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        AsyncImage(
+                            model = imgSource,
+                            contentDescription = "Photo detail",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+
+                photo.caption?.let {
+                    Text(
+                        text = "\"$it\"",
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 16.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                val sdf = SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.ITALIAN)
+                Text(
+                    text = "Registrato il ${sdf.format(Date(photo.timestamp))}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Elimina")
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Elimina")
+                    }
+
+                    Row {
+                        IconButton(onClick = {
+                            // Share action
+                            try {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Momenti GenitoriAI")
+                                    putExtra(Intent.EXTRA_TEXT, "Guarda questa foto di Noah! ${photo.caption ?: ""}")
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Condividi Ricordo"))
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }) {
+                            Icon(Icons.Default.Share, contentDescription = "Condividi")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(onClick = onDismiss) {
+                            Text("Chiudi")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+// ==========================================
+// 4. WEEKLY REPORT GENERATOR (PDF & IN-APP VIEW)
+// ==========================================
+object WeeklyReportService {
+    fun generatePdfReport(
+        context: Context,
+        babyName: String,
+        feedsCount: Int,
+        sleepHours: Double,
+        diapersCount: Int,
+        weight: Double,
+        height: Double,
+        milestonesCount: Int,
+        aiMessage: String
+    ): File? {
+        val pdfDocument = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 Size
+        val page = pdfDocument.startPage(pageInfo)
+
+        val canvas = page.canvas
+        val paint = android.graphics.Paint()
+
+        // Background color
+        canvas.drawColor(android.graphics.Color.WHITE)
+
+        // Draw header
+        paint.color = android.graphics.Color.parseColor("#7EB8DA")
+        canvas.drawRect(0f, 0f, 595f, 120f, paint)
+
+        // Header Title
+        paint.color = android.graphics.Color.WHITE
+        paint.textSize = 28f
+        paint.isFakeBoldText = true
+        canvas.drawText("Weekly Report — GenitoriAI ✨", 40f, 60f, paint)
+
+        // Header Subtitle
+        paint.textSize = 14f
+        paint.isFakeBoldText = false
+        canvas.drawText("Resoconto della crescita e delle routine di $babyName", 40f, 90f, paint)
+
+        // Draw stats section
+        paint.color = android.graphics.Color.BLACK
+        paint.textSize = 18f
+        paint.isFakeBoldText = true
+        canvas.drawText("Riepilogo Attività Settimanali 🍼", 40f, 160f, paint)
+
+        paint.textSize = 14f
+        paint.isFakeBoldText = false
+        canvas.drawText("• Poppate Registrate: $feedsCount volte", 60f, 190f, paint)
+        canvas.drawText("• Ore Totali di Sonno: ${String.format(Locale.US, "%.1f", sleepHours)} ore", 60f, 215f, paint)
+        canvas.drawText("• Cambi Pannolino: $diapersCount pannolini", 60f, 240f, paint)
+
+        // Growth section
+        paint.textSize = 18f
+        paint.isFakeBoldText = true
+        canvas.drawText("Misure di Crescita 📏", 40f, 290f, paint)
+
+        paint.textSize = 14f
+        paint.isFakeBoldText = false
+        canvas.drawText("• Ultimo Peso: $weight kg", 60f, 320f, paint)
+        canvas.drawText("• Ultima Altezza: $height cm", 60f, 345f, paint)
+
+        // Milestones section
+        paint.textSize = 18f
+        paint.isFakeBoldText = true
+        canvas.drawText("Traguardi e Ricordi Raggiunti 🌟", 40f, 395f, paint)
+
+        paint.textSize = 14f
+        paint.isFakeBoldText = false
+        canvas.drawText("• Pietre miliari registrate: $milestonesCount traguardi", 60f, 425f, paint)
+
+        // AI Message section
+        paint.textSize = 18f
+        paint.isFakeBoldText = true
+        canvas.drawText("Analisi & Consiglio Copilota AI 🤖", 40f, 480f, paint)
+
+        paint.textSize = 12f
+        paint.isFakeBoldText = false
+        val words = aiMessage.split(" ")
+        var line = ""
+        var yPos = 510f
+        for (word in words) {
+            if (paint.measureText("$line $word") < 500f) {
+                line = "$line $word"
+            } else {
+                canvas.drawText(line, 60f, yPos, paint)
+                line = word
+                yPos += 20f
+            }
+        }
+        if (line.isNotEmpty()) {
+            canvas.drawText(line, 60f, yPos, paint)
+        }
+
+        // Draw Footer
+        paint.textSize = 10f
+        paint.color = android.graphics.Color.GRAY
+        canvas.drawText("Generato da GenitoriAI — Supporto Genitoriale e Copilota Pediatrico Intelligente", 40f, 800f, paint)
+
+        pdfDocument.finishPage(page)
+
+        // Save PDF file to downloads or external cache directory
+        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "Weekly_Report_${babyName}.pdf")
+        return try {
+            pdfDocument.writeTo(FileOutputStream(file))
+            pdfDocument.close()
+            file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            pdfDocument.close()
+            null
+        }
+    }
+}
