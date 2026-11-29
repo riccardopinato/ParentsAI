@@ -188,7 +188,17 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // AI Executions
+    private fun rejectUnavailableAi(): Boolean {
+        if (GeminiClient.enabled) return false
+        _aiState.value = AiUiState.Error(
+            "Il Copilota AI non è ancora attivo. Nessuna analisi è stata eseguita " +
+            "e nessun dato è stato inviato a servizi esterni."
+        )
+        return true
+    }
+
     fun runDiaperAnalysis(imageBase64: String, mimeType: String, notes: String) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -233,6 +243,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
         altriSintomi: String,
         tipoPianto: String
     ) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -270,6 +281,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runDevelopmentCheckup(imageBase64: String, mimeType: String) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -290,6 +302,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runRoutineOptimization() {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -414,6 +427,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun askFreeQuestion(question: String) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
