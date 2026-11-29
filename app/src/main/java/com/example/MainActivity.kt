@@ -1425,7 +1425,7 @@ fun ProgressSummaryCard(profile: BabyProfile?, logs: List<LogEntry>) {
 @Composable
 fun ShareSummaryCard(profile: BabyProfile?, logs: List<LogEntry>, quote: String) {
     val context = LocalContext.current
-    val babyName = profile?.name ?: "Noah"
+    val babyName = profile?.name ?: "Bambino"
 
     val todayCal = Calendar.getInstance()
     val todayYear = todayCal.get(Calendar.YEAR)
@@ -1937,11 +1937,14 @@ fun WeeklyReportCard(
             Spacer(modifier = Modifier.width(12.dp))
             Button(
                 onClick = {
-                    val feeds = logs.filter { it.type == "FEED" }.size
-                    val sleepMins = logs.filter { it.type == "SLEEP" }.sumOf { it.durationMins }
-                    val diapers = logs.filter { it.type == "DIAPER" }.size
-                    val latestW = growthRecords.lastOrNull()?.weightKg ?: 6.4
-                    val latestH = growthRecords.lastOrNull()?.heightCm ?: 62.5
+                    val now = System.currentTimeMillis()
+                    val weekStart = now - 7L * 24L * 60L * 60L * 1000L
+                    val weekLogs = logs.filter { it.timestamp in weekStart..now }
+                    val feeds = weekLogs.count { it.type == "FEED" }
+                    val sleepMins = weekLogs.filter { it.type == "SLEEP" }.sumOf { it.durationMins }
+                    val diapers = weekLogs.count { it.type == "DIAPER" }
+                    val latestW = growthRecords.lastOrNull()?.weightKg
+                    val latestH = growthRecords.lastOrNull()?.heightCm
 
                     val file = com.example.ui.WeeklyReportService.generatePdfReport(
                         context = context,
@@ -1952,7 +1955,7 @@ fun WeeklyReportCard(
                         weight = latestW,
                         height = latestH,
                         milestonesCount = milestones.size,
-                        aiMessage = "Noah sta mostrando uno sviluppo motorio e cognitivo eccellente! Ha raggiunto pietre miliari fondamentali e continua a mostrare costanza nel sonno e nell'alimentazione. Si consiglia di incoraggiare i giochi a terra per stimolare ulteriormente il rotolamento."
+                        aiMessage = "Nessuna analisi AI effettuata per questo report."
                     )
 
                     if (file != null) {
@@ -3266,7 +3269,7 @@ fun PremiumTab(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (hasSimulatedUpgrade) "PREMIUM" else "BASIC",
+                            text = "PROTOTIPO",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.White
@@ -3276,12 +3279,12 @@ fun PremiumTab(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Noah - 4 Mesi",
+                    text = profile?.name ?: "Profilo da configurare",
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp
                 )
                 Text(
-                    text = if (hasSimulatedUpgrade) "Accesso illimitato a tutte le analisi di pianto e pannolino." else "Versione prova gratuita. Limite: 3 scansioni al giorno.",
+                    text = "Le funzioni Premium e AI non sono attive in questa build.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3337,7 +3340,7 @@ fun PremiumTab(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                "Noah • Routine Perfetta AI",
+                                "Anteprima grafica della routine",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp
@@ -3347,7 +3350,7 @@ fun PremiumTab(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
-                            "Oggi abbiamo dormito 14 ore e mangiato 4 poppate perfette! Tutto programmato con l'AI circadiana di GenitoriAI. 🤫🍼",
+                            "Esempio grafico: i dati della routine verranno ricavati solo dalle registrazioni reali.",
                             color = Color.White,
                             fontSize = 13.sp,
                             lineHeight = 18.sp
@@ -3356,7 +3359,7 @@ fun PremiumTab(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            "Mamma e papà riposati al 100%! 💤",
+                            "Anteprima non basata su dati del bambino.",
                             color = Color.White.copy(alpha = 0.9f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -3402,7 +3405,7 @@ fun PremiumTab(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "Riduci l'ansia e riprendi a dormire serenamente.",
+                        "Funzionalità opzionali future, non ancora acquistabili.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -3441,13 +3444,13 @@ fun PremiumTab(
                             modifier = Modifier
                                 .weight(1.0f)
                                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                                .clickable { hasSimulatedUpgrade = true }
+                                
                                 .padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text("Abbonamento", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("€9.99/mese", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                            Text("Prezzo da definire", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                             Text("Cancella quando vuoi", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
@@ -3455,7 +3458,7 @@ fun PremiumTab(
                             modifier = Modifier
                                 .weight(1.0f)
                                 .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
-                                .clickable { hasSimulatedUpgrade = true }
+                                
                                 .padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -3468,7 +3471,7 @@ fun PremiumTab(
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text("Lifetime", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Text("€59.99", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                            Text("Prezzo da definire", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                             Text("Pagamento Unico", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
