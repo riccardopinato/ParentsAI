@@ -1,27 +1,74 @@
-# ParentsAI
+# ParentsAI — Product Bible
 
-## Prodotto
+## Identità e promessa
 
-ParentsAI aiuta genitori e caregiver di bambini piccoli a ricordare cosa è successo oggi e a orientarsi nella giornata. La prima versione Android è pensata per l'uso da parte di un adulto, anche con una mano e senza connessione. Il nome mostrato nella bozza resta GenitoriAI.
+**GenitoriAI** è un'app Android per genitori e caregiver di neonati e bambini piccoli. Aiuta a registrare gli eventi della giornata, interpretare in modo **non diagnostico** i ritmi osservati, organizzare la routine e conservare traguardi, fotografie e misurazioni.
 
-Il valore emerge quando, dopo aver registrato il primo evento, l'adulto può rispondere a colpo d'occhio a domande come «Quando ha dormito l'ultima volta?». Il percorso ricorrente è aprire il diario, registrare un evento in pochi tocchi e ritrovarlo nella cronologia. Le routine danno un motivo per tornare durante la giornata.
+L'uso quotidiano è **offline-first**: l'adulto deve poter registrare e consultare un evento in pochi tocchi, anche con una mano e senza connessione. La cronologia personale è la fonte dei dati; l'AI è un *copilota opzionale*, non la fonte della verità.
 
-## MVP
+**Specifiche aggiornate il 29 novembre 2026** sulla base della descrizione del prodotto fornita dall'utente. Questa Product Bible sostituisce le precedenti esclusioni permanenti delle funzioni AI/Chat: le mantiene nel prodotto finale, ma con gate di rilascio separati.
 
-- Creazione del profilo del bambino con i soli dati utili.
-- Registrazione e consultazione di sonno, alimentazione, pannolini e note.
-- Routine giornaliere con stato di completamento.
-- Dati disponibili offline e conservati dopo il riavvio.
-- Esportazione e ripristino del diario dopo verifica su dati fittizi.
+## Funzioni dell'app obiettivo
 
-Crescita, tappe e album sono già presenti nella bozza. Restano percorsi secondari finché il diario non supera le verifiche. Account, sincronizzazione tra caregiver, modalità autonoma per bambini e chat AI sono fuori dal primo rilascio proposto. L'eventuale chat deve avere uno scopo esplicito, evitare diagnosi e richiedere un consenso prima di trasmettere dati.
+### 1. Onboarding e profilo neonato
+- Nome, data di nascita, sesso e tipologia di alimentazione.
+- Calcolo dell'età anagrafica accurata a partire dalla data civile, con aggiornamento automatico e senza approssimare tutti i mesi a 30 giorni.
+- Segno zodiacale come curiosità facoltativa, distinto da qualsiasi informazione sanitaria.
+- Configurazione essenziale, senza account obbligatorio per usare il diario.
 
-## Esperienza e dati
+### 2. Home e diario quotidiano
+- Hero card del sonno in corso, con timer live e accesso all'ottimizzatore routine.
+- Timeline **«Oggi consigliamo»** per pappa, nanna e cambi: gli orari suggeriti sono indicativi e modificabili, non prescrizioni né pianificazione medica.
+- Griglia **2 × 2** di registrazione rapida: **Pappa** (seno/biberon, quantità o durata), **Nanna**, **Pannolino**, **Svezzamento/pappe solide**.
+- Riepilogo giornaliero tratto esclusivamente dai dati registrati.
+- Consiglio del giorno e insight sui ritmi *solo se disponibili da una fonte realmente attiva e identificabile*, altrimenti stato vuoto esplicito.
+- Anteprime Crescita, Traguardi e Album Foto.
 
-Manteniamo Kotlin, Jetpack Compose e Room. La cronologia è la schermata principale. Le azioni frequenti devono essere raggiungibili con una mano, leggibili con font ingranditi e distinguibili anche senza colore. Gli stati vuoti offrono un'azione diretta per creare il primo evento.
+### 3. Registro
+- Eventi in ordine cronologico, con filtri per data e tipo.
+- Dettaglio, modifica e cancellazione di ogni evento, incluse eventuali analisi AI realmente prodotte e autorizzate.
+- Stato offline e persistenza dopo riavvio.
 
-I profili, gli eventi e le foto sono dati sensibili. Prima del rilascio vanno verificate migrazioni senza perdita di dati, eliminazione dei profili, comportamento dei backup di sistema e condivisione dei file esportati. La bozza usa una migrazione Room distruttiva e abilita il backup di sistema. Questi punti entrano nel gate di rilascio. Il fallback dell’assistente genera alcune risposte cliniche predefinite, incluse valutazioni su sviluppo e idratazione. Prima di coinvolgere famiglie reali va rimosso l’accesso a quelle valutazioni e verificato che la funzione non invii dati del bambino senza consenso.
+### 4. Copilota AI e chat (fase successiva, non inclusa nello Sprint 0)
+- **Analisi del pianto:** usa i dati dichiarati dal caregiver (durata, intensità, tempi da pappa/nanna/cambio) per presentare ipotesi e azioni non diagnostiche. **Non può identificare con certezza la causa del pianto né attribuire affidabili probabilità cliniche.**
+- **Analisi del pannolino:** osservazioni guidate con foto e note; nessuna diagnosi o esclusione automatica di patologie dall'immagine.
+- **Ottimizzatore routine:** suggerimenti espliciti e correggibili basati sul diario, mai orari prescrittivi o valutazioni di sviluppo clinico.
+- **Chat AI:** assistente conversazionale per informazioni generali su sonno, poppate, crescita e organizzazione, accessibile dalla barra superiore.
+- Tutte le funzioni AI hanno stato **non disponibile** fino a integrazione reale e collaudo; **niente risposte cliniche precompilate presentate come analisi**.
+- Prima di ogni trasmissione remota: informativa chiara su dati, immagini, destinatario, retention, consenso esplicito e possibilità di non usare l'AI. Nessuna chiave server nell'APK.
+- Se emergono segnali d'allarme o dubbi di salute, l'app invita a rivolgersi a un professionista o ai servizi d'emergenza appropriati. L'app non sostituisce il pediatra.
 
-## Sostenibilità
+### 5. Baby Book
+- **Crescita:** grafici e storico di peso, altezza e circonferenza cranica; ogni misurazione deve risultare inserita dall'utente, non campionata o inventata.
+- **Pietre miliari:** timeline delle tappe motorie, cognitive, sociali e linguistiche; futuri suggerimenti AI solo come spunti non diagnostici, non come soglie normative.
+- **Album Foto:** collezione locale per categorie Milestone, Quotidiano, Medico, Famiglia. Protezione e cancellazione coerente delle immagini.
 
-Il diario offline resta gratuito. Un eventuale abbonamento per la condivisione familiare ha senso solo dopo aver verificato la domanda e la capacità di gestire accessi, revoche e cancellazione. Nessuna pubblicità prevista. Per la validazione iniziale misuriamo il completamento del primo evento e il ritorno al diario in sessioni di prova. Una futura telemetria richiede una decisione esplicita e non deve includere nomi, foto, note o contenuti del diario.
+### 6. Premium, condivisione e impostazioni
+- Sezione piani Premium e strumenti di condivisione intenzionale di routine o riepiloghi.
+- Possibile condivisione familiare tra caregiver in una release futura: richiede consenso, controllo degli accessi e revoca; **non è presente nel MVP**.
+- **Backup ZIP completo o leggero**: dati Room in JSON + fotografie nel completo; ripristino solo dopo verifica, staging e salvaguardia dello stato preesistente.
+- Diario offline gratuito, senza pubblicità. Eventuale monetizzazione legata a funzioni aggiuntive, non ai dati essenziali.
+
+## Stack e design
+
+- **Android nativo:** Kotlin, Jetpack Compose, Room.
+- **UI attuale:** componenti Material Design 3 esistenti, con futura identità grafica product-owned derivata prioritariamente da Design-App. Material 3 non deve imporre un'estetica generica.
+- Un solo archivio canonico Room. Niente migrazioni distruttive o doppi archivi per AI/backup.
+- Grande attenzione a 360 dp, testo ingrandito, accessibilità, navigazione con una mano e stati vuoti comprensibili.
+
+## Contratto di rilascio per fasi
+
+**MVP offline:** profilo, Diario/Registro, registrazione rapida, timer nanna, routine manuali e riepiloghi deterministici, crescita/traguardi/foto con controlli di integrità, esportazione/ripristino sicuri.
+
+**Copilota AI:** fase successiva dopo consenso reale, privacy design, collaudo delle limitazioni e blocco di diagnosi e false rassicurazioni.
+
+**Premium/condivisione multi-caregiver:** fase successiva separata, solo dopo test di autenticazione, revoca e cancellazione.
+
+## Requisiti non negoziabili
+
+1. **Nessun dato fittizio inserito nel diario reale.** Fixture e mock appartengono soltanto a test/anteprime etichettate.
+2. **Nessuna perdita di dati:** migrazioni Room, backup e ripristino devono avere esiti verificabili; import non distruttivo e ripristino con snapshot.
+3. **Privacy di minori:** dati e immagini restano locali senza consenso esplicito; niente upload impliciti, SDK pubblicitari o telemetria di contenuto.
+4. **Trasparenza:** risposte AI non disponibili non vengono simulate; suggerimenti devono distinguere fatti registrati, deduzioni e informazioni generali.
+5. **No diagnosi:** foto di pannolini, pianto e sviluppo non diventano valutazioni mediche certe, né percentuali di affidabilità clinica inventate.
+6. **Test concreti:** compilation/test non equivalgono a collaudo su dispositivo, firma o prontezza Play Store.
