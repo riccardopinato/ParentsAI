@@ -1680,8 +1680,8 @@ object WeeklyReportService {
         feedsCount: Int,
         sleepHours: Double,
         diapersCount: Int,
-        weight: Double,
-        height: Double,
+        weight: Double?,
+        height: Double?,
         milestonesCount: Int,
         aiMessage: String
     ): File? {
@@ -1729,8 +1729,8 @@ object WeeklyReportService {
 
         paint.textSize = 14f
         paint.isFakeBoldText = false
-        canvas.drawText("• Ultimo Peso: $weight kg", 60f, 320f, paint)
-        canvas.drawText("• Ultima Altezza: $height cm", 60f, 345f, paint)
+        canvas.drawText("• Ultimo Peso: ${weight?.let { "$it kg" } ?: "non registrato"}", 60f, 320f, paint)
+        canvas.drawText("• Ultima Altezza: ${height?.let { "$it cm" } ?: "non registrata"}", 60f, 345f, paint)
 
         // Milestones section
         paint.textSize = 18f
@@ -1744,7 +1744,7 @@ object WeeklyReportService {
         // AI Message section
         paint.textSize = 18f
         paint.isFakeBoldText = true
-        canvas.drawText("Analisi & Consiglio Copilota AI 🤖", 40f, 480f, paint)
+        canvas.drawText("Informazioni aggiuntive", 40f, 480f, paint)
 
         paint.textSize = 12f
         paint.isFakeBoldText = false
@@ -1767,7 +1767,7 @@ object WeeklyReportService {
         // Draw Footer
         paint.textSize = 10f
         paint.color = android.graphics.Color.GRAY
-        canvas.drawText("Generato da GenitoriAI — Supporto Genitoriale e Copilota Pediatrico Intelligente", 40f, 800f, paint)
+        canvas.drawText("Generato da GenitoriAI - riepilogo dei dati registrati", 40f, 800f, paint)
 
         pdfDocument.finishPage(page)
 
