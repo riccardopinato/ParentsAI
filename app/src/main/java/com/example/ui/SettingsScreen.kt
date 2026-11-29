@@ -406,12 +406,15 @@ fun SettingsScreen(
                             SettingsActionRow(
                                 icon = Icons.Default.CloudDownload,
                                 title = "Importa backup",
-                                subtitle = "Ripristina i dati e le foto da un file ZIP",
+                                subtitle = "Temporaneamente non disponibile: ripristino sicuro in preparazione",
                                 iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconColor = MaterialTheme.colorScheme.tertiary,
                                 onClick = {
-                                    // Trigger file picker
-                                    restoreLauncher.launch("*/*")
+                                    Toast.makeText(
+                                        context,
+                                        "Ripristino ZIP temporaneamente disabilitato per proteggere i dati del bambino.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             )
 
