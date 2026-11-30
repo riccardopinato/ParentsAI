@@ -123,8 +123,8 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
 
     if (babyProfile == null) {
         com.example.ui.OnboardingScreen(
-            onComplete = { name, bDateMs, isMale ->
-                viewModel.completeOnboarding(name, bDateMs, isMale)
+            onComplete = { name, bDateMs, isMale, feedingType ->
+                viewModel.completeOnboarding(name, bDateMs, isMale, feedingType)
             }
         )
     } else {
@@ -1239,8 +1239,7 @@ fun ProgressSummaryCard(profile: BabyProfile?, logs: List<LogEntry>) {
         logCal.get(Calendar.YEAR) == todayYear && logCal.get(Calendar.DAY_OF_YEAR) == todayDayOfYear
     }
 
-    val birthDate = profile?.birthDateTimestamp ?: (System.currentTimeMillis() - 90 * 24 * 60 * 60 * 1000L) // default 3 months
-    val ageInMonths = ((System.currentTimeMillis() - birthDate) / (30.44 * 24 * 60 * 60 * 1000L)).toInt().coerceAtLeast(0)
+    val ageInMonths = profile?.let { com.example.data.completedAgeMonths(it.birthDateTimestamp) } ?: 0
 
     val targetFeeds = if (ageInMonths < 6) 6 else if (ageInMonths < 12) 5 else 4
     val targetSleepHours = if (ageInMonths < 6) 16f else if (ageInMonths < 12) 14f else 12f
@@ -4206,13 +4205,7 @@ fun LogDetailsDialog(
 
 // ------------------- FORMATTERS -------------------
 private fun calculateAgeString(birthTimestamp: Long): String {
-    val birthCal = Calendar.getInstance().apply { timeInMillis = birthTimestamp }
-    val nowCal = Calendar.getInstance()
-    var months = (nowCal.get(Calendar.YEAR) - birthCal.get(Calendar.YEAR)) * 12 +
-            nowCal.get(Calendar.MONTH) - birthCal.get(Calendar.MONTH)
-    if (nowCal.get(Calendar.DAY_OF_MONTH) < birthCal.get(Calendar.DAY_OF_MONTH)) {
-        months--
-    }
+    val months = com.example.data.completedAgeMonths(birthTimestamp)
     return when {
         months <= 0 -> "Neonato (0 mesi)"
         months == 1 -> "1 mese"

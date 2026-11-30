@@ -11,6 +11,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.data.completedAgeMonths
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,23 +39,20 @@ import java.util.*
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun OnboardingScreen(
-    onComplete: (name: String, birthDateMs: Long, isMale: Boolean) -> Unit
+    onComplete: (name: String, birthDateMs: Long, isMale: Boolean, feedingType: String) -> Unit
 ) {
     val context = LocalContext.current
-    var currentStep by remember { mutableStateOf(0) }
+    var currentStep by rememberSaveable { mutableStateOf(0) }
     
     // States
-    var babyName by remember { mutableStateOf("") }
-    var birthDate by remember { mutableStateOf(System.currentTimeMillis() - 180L * 24 * 3600 * 1000) } // Default 180 days ago
-    var isMale by remember { mutableStateOf(true) }
+    var babyName by rememberSaveable { mutableStateOf("") }
+    var birthDate by rememberSaveable { mutableStateOf<Long?>(null) }
+    var feedingType by rememberSaveable { mutableStateOf<String?>(null) }
+    var isMale by rememberSaveable { mutableStateOf(true) }
 
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.ITALIAN) }
     
-    val ageInMonths = remember(birthDate) {
-        val diffMs = System.currentTimeMillis() - birthDate
-        val diffDays = diffMs / (1000L * 60 * 60 * 24)
-        (diffDays / 30.44).toInt().coerceAtLeast(0)
-    }
+    val ageInMonths = birthDate?.let { completedAgeMonths(it) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background
@@ -97,7 +98,7 @@ fun OnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                repeat(3) { i ->
+                repeat(4) { i ->
                     val isActive = i == currentStep
                     Box(
                         modifier = Modifier
@@ -188,22 +189,24 @@ fun OnboardingScreen(
                                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .testTag("onboarding_birth_date")
                                         .clickable {
-                                            val calendar = Calendar.getInstance().apply { timeInMillis = birthDate }
+                                            val calendar = Calendar.getInstance().apply { birthDate?.let { timeInMillis = it } }
                                             DatePickerDialog(
                                                 context,
                                                 { _, year, month, dayOfMonth ->
                                                     val newCal = Calendar.getInstance().apply {
-                                                        set(Calendar.YEAR, year)
-                                                        set(Calendar.MONTH, month)
-                                                        set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                                                        clear()
+                                                        set(year, month, dayOfMonth)
                                                     }
                                                     birthDate = newCal.timeInMillis
                                                 },
                                                 calendar.get(Calendar.YEAR),
                                                 calendar.get(Calendar.MONTH),
                                                 calendar.get(Calendar.DAY_OF_MONTH)
-                                            ).show()
+                                            ).apply {
+                                                datePicker.maxDate = System.currentTimeMillis()
+                                            }.show()
                                         }
                                 ) {
                                     Row(
@@ -221,7 +224,7 @@ fun OnboardingScreen(
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
-                                            text = dateFormat.format(Date(birthDate)),
+                                            text = birthDate?.let { dateFormat.format(Date(it)) } ?: "Scegli la data",
                                             fontSize = 22.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -239,7 +242,7 @@ fun OnboardingScreen(
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 ) {
                                     Text(
-                                        text = if (ageInMonths < 24) "Circa $ageInMonths mesi" else "Circa ${ageInMonths / 12} anni",
+                                        text = ageInMonths?.let { "Età in mesi: $it" } ?: "Seleziona la data di nascita",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -339,6 +342,27 @@ fun OnboardingScreen(
                                 }
                             }
                         }
+                        3 -> {
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                                Text("Tipo di alimentazione", style = MaterialTheme.typography.titleLarge)
+                                listOf(
+                                    "BREAST" to "Latte materno",
+                                    "FORMULA" to "Latte artificiale",
+                                    "MIXED" to "Latte materno e artificiale",
+                                    "SOLIDS" to "Svezzamento avviato"
+                                ).forEach { (value, label) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .testTag("onboarding_feeding_$value")
+                                            .clickable { feedingType = value },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(selected = feedingType == value, onClick = null, modifier = Modifier.size(48.dp))
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -348,21 +372,22 @@ fun OnboardingScreen(
             // Action Button
             Button(
                 onClick = {
-                    if (currentStep == 0) {
-                        if (babyName.trim().isEmpty()) {
+                    when {
+                        currentStep == 0 && babyName.isBlank() ->
                             Toast.makeText(context, "Inserisci un nome", Toast.LENGTH_SHORT).show()
-                        } else {
-                            currentStep++
-                        }
-                    } else if (currentStep < 2) {
-                        currentStep++
-                    } else {
-                        // Complete
-                        if (babyName.trim().isNotEmpty()) {
-                            onComplete(babyName.trim(), birthDate, isMale)
+                        currentStep == 1 && birthDate == null ->
+                            Toast.makeText(context, "Seleziona la data di nascita", Toast.LENGTH_SHORT).show()
+                        currentStep < 3 -> currentStep++
+                        else -> {
+                            val date = birthDate
+                            val feeding = feedingType
+                            if (date != null && feeding != null) {
+                                onComplete(babyName.trim(), date, isMale, feeding)
+                            }
                         }
                     }
                 },
+                enabled = currentStep < 3 || feedingType != null,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
@@ -371,7 +396,7 @@ fun OnboardingScreen(
                     .testTag("onboarding_continue_button")
             ) {
                 Text(
-                    text = if (currentStep < 2) "Continua" else "Iniziamo! ✨",
+                    text = if (currentStep < 3) "Continua" else "Iniziamo! ✨",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )

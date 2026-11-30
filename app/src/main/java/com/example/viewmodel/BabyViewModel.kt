@@ -74,13 +74,13 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun completeOnboarding(name: String, birthDateMs: Long, isMale: Boolean) {
+    fun completeOnboarding(name: String, birthDateMs: Long, isMale: Boolean, feedingType: String) {
         viewModelScope.launch {
             val profile = BabyProfile(
                 id = 1,
                 name = name,
                 birthDateTimestamp = birthDateMs,
-                feedingType = "MIXED",
+                feedingType = feedingType,
                 isMale = isMale
             )
             repository.insertBabyProfile(profile)
@@ -380,16 +380,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Helper utilities
-    fun calculateAgeInMonths(birthTimestamp: Long): Int {
-        val birthCal = Calendar.getInstance().apply { timeInMillis = birthTimestamp }
-        val nowCal = Calendar.getInstance()
-        var months = (nowCal.get(Calendar.YEAR) - birthCal.get(Calendar.YEAR)) * 12 +
-                nowCal.get(Calendar.MONTH) - birthCal.get(Calendar.MONTH)
-        if (nowCal.get(Calendar.DAY_OF_MONTH) < birthCal.get(Calendar.DAY_OF_MONTH)) {
-            months--
-        }
-        return if (months < 0) 0 else months
-    }
+    fun calculateAgeInMonths(birthTimestamp: Long): Int = completedAgeMonths(birthTimestamp)
 
     private fun formatLogsForPrompt(logs: List<LogEntry>): String {
         if (logs.isEmpty()) return "Nessun dato registrato negli ultimi 7 giorni."
