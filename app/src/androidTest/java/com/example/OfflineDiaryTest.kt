@@ -11,6 +11,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
@@ -33,7 +36,12 @@ class OfflineDiaryTest {
     private fun recordDiaryEntriesOffline() {
         compose.onNodeWithTag("onboarding_baby_name_input").performTextInput("Profilo di prova")
         closeSoftKeyboard()
-        repeat(3) { compose.onNodeWithTag("onboarding_continue_button").performClick() }
+        compose.onNodeWithTag("onboarding_continue_button").performClick()
+        compose.onNodeWithTag("onboarding_birth_date").performClick()
+        onView(withId(android.R.id.button1)).perform(click())
+        repeat(2) { compose.onNodeWithTag("onboarding_continue_button").performClick() }
+        compose.onNodeWithTag("onboarding_feeding_FORMULA").performClick()
+        compose.onNodeWithTag("onboarding_continue_button").performClick()
 
         waitForDashboard()
         compose.onNodeWithTag("nav_registro").performClick()

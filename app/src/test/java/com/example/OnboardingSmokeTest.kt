@@ -20,7 +20,7 @@ class OnboardingSmokeTest {
     fun onboardingDisplaysWelcomeAndNextStep() {
         composeTestRule.setContent {
             MyApplicationTheme {
-                OnboardingScreen(onComplete = { _, _, _ -> })
+                OnboardingScreen(onComplete = { _, _, _, _ -> })
             }
         }
 
