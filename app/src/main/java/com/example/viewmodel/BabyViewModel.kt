@@ -47,190 +47,17 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     var selectedPhotoBase64 = MutableStateFlow<String?>(null)
     var selectedPhotoType = MutableStateFlow<String?>(null) // "image/jpeg"
 
-    private val _dailyAdvice = MutableStateFlow<String>("Fino ai 6 mesi, l'allattamento esclusivo al seno fornisce tutti i nutrienti e l'idratazione necessaria. Non è necessario offrire acqua aggiuntiva o camomille.")
+    private val _dailyAdvice = MutableStateFlow("I consigli personalizzati non sono ancora attivi. Continua a registrare gli eventi nel diario.")
     val dailyAdvice: StateFlow<String> = _dailyAdvice.asStateFlow()
 
-    private val _patternInsight = MutableStateFlow<String>("Noah sta seguendo perfettamente la routine 'Sogni d'Oro'. Probabile sveglia tranquilla tra poco.")
+    private val _patternInsight = MutableStateFlow("Gli insight sui ritmi saranno disponibili dopo l'attivazione esplicita del Copilota AI.")
     val patternInsight: StateFlow<String> = _patternInsight.asStateFlow()
 
     private val _motivationalQuote = MutableStateFlow<String>("")
     val motivationalQuote: StateFlow<String> = _motivationalQuote.asStateFlow()
 
-    init {
-        // Initialize if empty but do NOT auto-insert profile
-        viewModelScope.launch {
-            // Check if routine is empty, insert default routine
-            val currentRoutine = repository.routineItems.first()
-            if (currentRoutine.isEmpty()) {
-                val defaultRoutine = listOf(
-                    RoutineItem(time = "08:30", label = "🍼 Pappa", type = "FEED"),
-                    RoutineItem(time = "10:30", label = "😴 Nanna", type = "SLEEP"),
-                    RoutineItem(time = "13:15", label = "🍼 Pappa", type = "FEED"),
-                    RoutineItem(time = "15:30", label = "😴 Nanna", type = "SLEEP"),
-                    RoutineItem(time = "18:30", label = "🍼 Pappa", type = "FEED")
-                )
-                repository.insertRoutineItems(defaultRoutine)
-            }
-
-            // Check if milestones is empty, insert default milestones
-            val currentMilestones = repository.milestones.first()
-            if (currentMilestones.isEmpty()) {
-                val cal = Calendar.getInstance()
-                cal.add(Calendar.DAY_OF_YEAR, -45)
-                val m1 = Milestone(
-                    title = "Primo Sorriso",
-                    description = "Ha fatto un sorriso grandissimo stamattina quando ha visto la mamma!",
-                    timestamp = cal.timeInMillis,
-                    category = "SOCIALE",
-                    photoPaths = "baby_smiling",
-                    weightKg = 4.2,
-                    heightCm = 54.0,
-                    isAiSuggested = false
-                )
-                cal.add(Calendar.DAY_OF_YEAR, 30) // -15 days ago
-                val m2 = Milestone(
-                    title = "Inizia a girarsi",
-                    description = "Si è girato sulla pancia da solo sul tappeto gioco!",
-                    timestamp = cal.timeInMillis,
-                    category = "MOTORIO",
-                    photoPaths = "baby_playing",
-                    weightKg = 5.8,
-                    heightCm = 60.2,
-                    isAiSuggested = false
-                )
-                cal.add(Calendar.DAY_OF_YEAR, 8) // -7 days ago
-                val m3 = Milestone(
-                    title = "Lallazione canora",
-                    description = "Ripete sillabe come 'ba-ba' e 'ma-ma' ridendo forte.",
-                    timestamp = cal.timeInMillis,
-                    category = "LINGUAGGIO",
-                    photoPaths = "baby_smiling",
-                    weightKg = 6.1,
-                    heightCm = 61.5,
-                    isAiSuggested = false
-                )
-                
-                // An AI suggested future milestone:
-                cal.add(Calendar.DAY_OF_YEAR, 12) // soon
-                val m4 = Milestone(
-                    title = "Afferrare i giochi",
-                    description = "Dovrebbe iniziare ad allungare le mani per afferrare i sonagli autonomamente.",
-                    timestamp = cal.timeInMillis,
-                    category = "COGNITIVO",
-                    photoPaths = "",
-                    weightKg = null,
-                    heightCm = null,
-                    isAiSuggested = true
-                )
-
-                repository.insertMilestone(m1)
-                repository.insertMilestone(m2)
-                repository.insertMilestone(m3)
-                repository.insertMilestone(m4)
-            }
-
-            // Check if growth records is empty, insert default records
-            val currentGrowth = repository.growthRecords.first()
-            if (currentGrowth.isEmpty()) {
-                val cal = Calendar.getInstance()
-                
-                // Birth: 4 months ago
-                cal.add(Calendar.MONTH, -4)
-                repository.insertGrowthRecord(GrowthRecord(timestamp = cal.timeInMillis, weightKg = 3.3, heightCm = 50.5, headCircumferenceCm = 34.0, note = "Misure alla nascita"))
-                
-                // 1 month
-                cal.add(Calendar.MONTH, 1)
-                repository.insertGrowthRecord(GrowthRecord(timestamp = cal.timeInMillis, weightKg = 4.2, heightCm = 54.0, headCircumferenceCm = 36.5, note = "Controllo primo mese"))
-                
-                // 2 months
-                cal.add(Calendar.MONTH, 1)
-                repository.insertGrowthRecord(GrowthRecord(timestamp = cal.timeInMillis, weightKg = 5.1, heightCm = 57.5, headCircumferenceCm = 38.2, note = "Crescita regolare"))
-                
-                // 3 months
-                cal.add(Calendar.MONTH, 1)
-                repository.insertGrowthRecord(GrowthRecord(timestamp = cal.timeInMillis, weightKg = 5.8, heightCm = 60.2, headCircumferenceCm = 39.8, note = "Ottima crescita"))
-                
-                // 4 months (recent)
-                cal.add(Calendar.MONTH, 1)
-                repository.insertGrowthRecord(GrowthRecord(timestamp = cal.timeInMillis, weightKg = 6.4, heightCm = 62.5, headCircumferenceCm = 41.2, note = "Visita pediatrica dei 4 mesi"))
-            }
-
-            // Check if photo entries are empty, insert default entries
-            val currentPhotos = repository.photoEntries.first()
-            if (currentPhotos.isEmpty()) {
-                val cal = Calendar.getInstance()
-                
-                cal.add(Calendar.DAY_OF_YEAR, -45)
-                repository.insertPhotoEntry(PhotoEntry(localPath = "baby_smiling", timestamp = cal.timeInMillis, caption = "Che splendido sorriso mattutino!", tag = "MILESTONE"))
-                
-                cal.add(Calendar.DAY_OF_YEAR, 15)
-                repository.insertPhotoEntry(PhotoEntry(localPath = "baby_sleeping", timestamp = cal.timeInMillis, caption = "Nanna pomeridiana sul lettone", tag = "QUOTIDIANO"))
-                
-                cal.add(Calendar.DAY_OF_YEAR, 15)
-                repository.insertPhotoEntry(PhotoEntry(localPath = "baby_playing", timestamp = cal.timeInMillis, caption = "Esplorando i giochini nuovi", tag = "FAMIGLIA"))
-            }
-            generateDynamicInsights()
-        }
-    }
-
-    private suspend fun addSampleLogs() {
-        val now = System.currentTimeMillis()
-        val hour = 3600000L
-        
-        // Day 1 logs (mocked for past 24-48 hours)
-        repository.insertLog(LogEntry(
-            type = "FEED",
-            timestamp = now - 24 * hour,
-            quantityMl = 120,
-            diaperNotes = "Poppata mattutina tranquilla"
-        ))
-        repository.insertLog(LogEntry(
-            type = "DIAPER",
-            timestamp = now - 22 * hour,
-            diaperStatus = "WET",
-            diaperColor = "Giallo chiaro"
-        ))
-        repository.insertLog(LogEntry(
-            type = "SLEEP",
-            timestamp = now - 20 * hour,
-            durationMins = 90,
-            diaperNotes = "Nanna mattutina regolare"
-        ))
-        repository.insertLog(LogEntry(
-            type = "FEED",
-            timestamp = now - 18 * hour,
-            quantityMl = 130,
-            diaperNotes = "Molto affamato"
-        ))
-        repository.insertLog(LogEntry(
-            type = "DIAPER",
-            timestamp = now - 15 * hour,
-            diaperStatus = "BOTH",
-            diaperColor = "Giallo senape",
-            diaperNotes = "Morbida"
-        ))
-        repository.insertLog(LogEntry(
-            type = "SLEEP",
-            timestamp = now - 14 * hour,
-            durationMins = 120,
-            diaperNotes = "Sonno pomeridiano profondo"
-        ))
-        repository.insertLog(LogEntry(
-            type = "FEED",
-            timestamp = now - 10 * hour,
-            quantityMl = 140
-        ))
-        repository.insertLog(LogEntry(
-            type = "SLEEP",
-            timestamp = now - 4 * hour,
-            durationMins = 45
-        ))
-        repository.insertLog(LogEntry(
-            type = "FEED",
-            timestamp = now - 2 * hour,
-            quantityMl = 120
-        ))
-    }
+    // No sample entries are inserted in a real family's database.
+    // Demo fixtures must live only in test/preview-specific code.
 
     // Profile updates
     fun updateProfile(name: String, birthDateMs: Long, feedingType: String, isMale: Boolean = true) {
@@ -257,7 +84,6 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
                 isMale = isMale
             )
             repository.insertBabyProfile(profile)
-            addSampleLogs()
             generateDynamicInsights()
         }
     }
@@ -362,7 +188,17 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // AI Executions
+    private fun rejectUnavailableAi(): Boolean {
+        if (GeminiClient.enabled) return false
+        _aiState.value = AiUiState.Error(
+            "Il Copilota AI non è ancora attivo. Nessuna analisi è stata eseguita " +
+            "e nessun dato è stato inviato a servizi esterni."
+        )
+        return true
+    }
+
     fun runDiaperAnalysis(imageBase64: String, mimeType: String, notes: String) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -407,6 +243,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
         altriSintomi: String,
         tipoPianto: String
     ) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -444,6 +281,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runDevelopmentCheckup(imageBase64: String, mimeType: String) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -464,6 +302,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runRoutineOptimization() {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -588,6 +427,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun askFreeQuestion(question: String) {
+        if (rejectUnavailableAi()) return
         _aiState.value = AiUiState.Loading
         viewModelScope.launch {
             try {
@@ -608,49 +448,8 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateDynamicInsights() {
-        viewModelScope.launch {
-            try {
-                val profile = repository.getBabyProfile() ?: return@launch
-                val ageMesi = calculateAgeInMonths(profile.birthDateTimestamp)
-                val logs = repository.getLogsRecent(20)
-                val logsText = formatLogsForPrompt(logs)
-
-                launch {
-                    try {
-                        val advice = repository.generateDailyAdvice(profile.name, ageMesi, logsText)
-                        if (advice.isNotBlank()) {
-                            _dailyAdvice.value = advice
-                        }
-                    } catch (e: Exception) {
-                        Log.e("BabyViewModel", "Error generating dynamic advice", e)
-                    }
-                }
-
-                launch {
-                    try {
-                        val insight = repository.generatePatternInsight(profile.name, ageMesi, logsText)
-                        if (insight.isNotBlank()) {
-                            _patternInsight.value = insight
-                        }
-                    } catch (e: Exception) {
-                        Log.e("BabyViewModel", "Error generating pattern insight", e)
-                    }
-                }
-
-                launch {
-                    try {
-                        val quote = repository.generateMotivationalQuote(profile.name, ageMesi, logsText)
-                        if (quote.isNotBlank()) {
-                            _motivationalQuote.value = quote
-                        }
-                    } catch (e: Exception) {
-                        Log.e("BabyViewModel", "Error generating motivational quote", e)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("BabyViewModel", "Failed to generate dynamic insights", e)
-            }
-        }
+        // Intentional no-op until an opt-in AI provider and disclosure are implemented.
+        // Never contact a remote service or invent clinical insights after writing a log.
     }
 
     // Milestones CRUD

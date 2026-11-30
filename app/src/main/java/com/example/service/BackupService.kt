@@ -237,149 +237,17 @@ object BackupService {
         context.startActivity(Intent.createChooser(intent, "Condividi Backup"))
     }
 
+    /**
+     * Legacy ZIP restore used to erase records as entries were read and allowed
+     * untrusted paths in photos/. It is disabled until inspect/stage/snapshot
+     * and rollback-safe restore are available. Export remains available.
+     */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun restoreFromBackup(context: Context, babyDao: BabyDao, zipUri: Uri): Int {
-        val contentResolver = context.contentResolver
-        val inputStream = contentResolver.openInputStream(zipUri) ?: return 0
-        var restoredCount = 0
-
-        val photosDir = File(context.filesDir, "photos")
-        if (!photosDir.exists()) photosDir.mkdirs()
-
-        ZipInputStream(inputStream).use { zis ->
-            var entry: ZipEntry? = zis.nextEntry
-            while (entry != null) {
-                val name = entry.name
-                if (!entry.isDirectory) {
-                    when {
-                        name == "data/profile.json" -> {
-                            val jsonStr = zis.readAllBytes().decodeToString()
-                            val obj = JSONObject(jsonStr)
-                            val profile = BabyProfile(
-                                id = obj.optInt("id", 1),
-                                name = obj.getString("name"),
-                                birthDateTimestamp = obj.getLong("birthDateTimestamp"),
-                                feedingType = obj.getString("feedingType")
-                            )
-                            babyDao.insertBabyProfile(profile)
-                            restoredCount++
-                        }
-                        name == "data/logs.json" -> {
-                            val jsonStr = zis.readAllBytes().decodeToString()
-                            val arr = JSONArray(jsonStr)
-                            // Clear existing logs to avoid duplication if it is a complete restore
-                            babyDao.clearAllLogs()
-                            for (i in 0 until arr.length()) {
-                                val obj = arr.getJSONObject(i)
-                                val log = LogEntry(
-                                    id = obj.optLong("id", 0),
-                                    type = obj.getString("type"),
-                                    timestamp = obj.getLong("timestamp"),
-                                    quantityMl = obj.optInt("quantityMl", 0),
-                                    durationMins = obj.optInt("durationMins", 0),
-                                    diaperStatus = obj.optString("diaperStatus", ""),
-                                    diaperColor = obj.optString("diaperColor", ""),
-                                    diaperNotes = obj.optString("diaperNotes", ""),
-                                    aiAnalysisText = obj.optString("aiAnalysisText", ""),
-                                    aiConfidence = obj.optString("aiConfidence", ""),
-                                    isAiAnalyzed = obj.optBoolean("isAiAnalyzed", false)
-                                )
-                                babyDao.insertLog(log)
-                                restoredCount++
-                            }
-                        }
-                        name == "data/routines.json" -> {
-                            val jsonStr = zis.readAllBytes().decodeToString()
-                            val arr = JSONArray(jsonStr)
-                            babyDao.clearRoutine()
-                            val list = mutableListOf<RoutineItem>()
-                            for (i in 0 until arr.length()) {
-                                val obj = arr.getJSONObject(i)
-                                list.add(
-                                    RoutineItem(
-                                        id = obj.optLong("id", 0),
-                                        time = obj.getString("time"),
-                                        label = obj.getString("label"),
-                                        type = obj.getString("type")
-                                    )
-                                )
-                            }
-                            babyDao.insertRoutineItems(list)
-                            restoredCount += list.size
-                        }
-                        name == "data/milestones.json" -> {
-                            val jsonStr = zis.readAllBytes().decodeToString()
-                            val arr = JSONArray(jsonStr)
-                            babyDao.clearAllMilestones()
-                            for (i in 0 until arr.length()) {
-                                val obj = arr.getJSONObject(i)
-                                val milestone = Milestone(
-                                    id = obj.optLong("id", 0),
-                                    title = obj.getString("title"),
-                                    description = if (obj.isNull("description")) null else obj.getString("description"),
-                                    timestamp = obj.getLong("timestamp"),
-                                    category = obj.getString("category"),
-                                    photoPaths = obj.optString("photoPaths", ""),
-                                    weightKg = if (obj.isNull("weightKg")) null else obj.optDouble("weightKg"),
-                                    heightCm = if (obj.isNull("heightCm")) null else obj.optDouble("heightCm"),
-                                    isAiSuggested = obj.optBoolean("isAiSuggested", false)
-                                )
-                                babyDao.insertMilestone(milestone)
-                                restoredCount++
-                            }
-                        }
-                        name == "data/growth_records.json" -> {
-                            val jsonStr = zis.readAllBytes().decodeToString()
-                            val arr = JSONArray(jsonStr)
-                            babyDao.clearAllGrowthRecords()
-                            for (i in 0 until arr.length()) {
-                                val obj = arr.getJSONObject(i)
-                                val record = GrowthRecord(
-                                    id = obj.optLong("id", 0),
-                                    timestamp = obj.getLong("timestamp"),
-                                    weightKg = obj.getDouble("weightKg"),
-                                    heightCm = obj.getDouble("heightCm"),
-                                    headCircumferenceCm = obj.getDouble("headCircumferenceCm"),
-                                    note = if (obj.isNull("note")) null else obj.getString("note")
-                                )
-                                babyDao.insertGrowthRecord(record)
-                                restoredCount++
-                            }
-                        }
-                        name == "data/photos_index.json" -> {
-                            val jsonStr = zis.readAllBytes().decodeToString()
-                            val arr = JSONArray(jsonStr)
-                            babyDao.clearAllPhotoEntries()
-                            for (i in 0 until arr.length()) {
-                                val obj = arr.getJSONObject(i)
-                                val entryPhoto = PhotoEntry(
-                                    id = obj.optLong("id", 0),
-                                    localPath = obj.getString("localPath"),
-                                    timestamp = obj.getLong("timestamp"),
-                                    caption = if (obj.isNull("caption")) null else obj.getString("caption"),
-                                    milestoneId = if (obj.isNull("milestoneId")) null else obj.getLong("milestoneId"),
-                                    tag = obj.getString("tag")
-                                )
-                                babyDao.insertPhotoEntry(entryPhoto)
-                                restoredCount++
-                            }
-                        }
-                        name.startsWith("photos/") && name.endsWith(".jpg") -> {
-                            val fileName = name.substringAfter("photos/")
-                            val photoFile = File(photosDir, fileName)
-                            // Create parent if needed
-                            photoFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
-                            FileOutputStream(photoFile).use { fos ->
-                                zis.copyTo(fos)
-                            }
-                            restoredCount++
-                        }
-                    }
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
-        }
-        return restoredCount
+        throw IllegalStateException(
+            "Ripristino temporaneamente non disponibile: la verifica preventiva " +
+            "degli archivi e il ripristino senza perdita dati sono in preparazione."
+        )
     }
 
     fun listExistingBackups(context: Context): List<File> {

@@ -20,7 +20,8 @@ abstract class BabyDatabase : RoomDatabase() {
                     BabyDatabase::class.java,
                     "baby_database"
                 )
-                .fallbackToDestructiveMigration()
+                // Do not wipe a family diary when an old schema cannot be migrated.
+                // Add explicit migrations once legacy schemas have been recovered.
                 .build()
                 INSTANCE = instance
                 instance

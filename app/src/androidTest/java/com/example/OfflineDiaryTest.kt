@@ -1,0 +1,83 @@
+package com.example
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OfflineDiaryTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun offlineDiary() {
+        if (InstrumentationRegistry.getArguments().getString("diary_phase") == "reopen") {
+            reopenDiaryOffline()
+        } else {
+            recordDiaryEntriesOffline()
+        }
+    }
+
+    private fun recordDiaryEntriesOffline() {
+        compose.onNodeWithTag("onboarding_baby_name_input").performTextInput("Profilo di prova")
+        closeSoftKeyboard()
+        repeat(3) { compose.onNodeWithTag("onboarding_continue_button").performClick() }
+
+        waitForDashboard()
+        compose.onNodeWithTag("nav_registro").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Nessun evento registrato").fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText("Nessun evento registrato").assertIsDisplayed()
+        compose.onNodeWithTag("nav_dashboard").performClick()
+
+        openQuickAction("quick_feed")
+        compose.onNodeWithText("Salva").performClick()
+        openQuickAction("quick_sleep")
+        compose.onNodeWithText("Avvia Nanna ⏱️").performClick()
+        openQuickAction("quick_diaper")
+        compose.onNodeWithText("Salva").performClick()
+
+        verifyDiary()
+    }
+
+    private fun reopenDiaryOffline() {
+        waitForDashboard()
+        compose.onNodeWithText("Profilo di prova").assertIsDisplayed()
+        compose.onNodeWithText("Nanna in corso").assertIsDisplayed()
+        verifyDiary()
+    }
+
+    private fun waitForDashboard() {
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithTag("nav_dashboard").fetchSemanticsNodes().size == 1
+        }
+    }
+
+    private fun openQuickAction(tag: String) {
+        compose.onNodeWithTag("dashboard_list").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+    }
+
+    private fun verifyDiary() {
+        compose.onNodeWithTag("nav_registro").performClick()
+        for (label in listOf("Pappa", "Nanna", "Pannolino")) {
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodesWithText(label).fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+    }
+}
