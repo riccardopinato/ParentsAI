@@ -1,5 +1,7 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -16,6 +18,7 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,11 +29,29 @@ class OfflineDiaryTest {
 
     @Test
     fun offlineDiary() {
+        assertOfflineApplicationManifest()
         if (InstrumentationRegistry.getArguments().getString("diary_phase") == "reopen") {
             reopenDiaryOffline()
         } else {
             recordDiaryEntriesOffline()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun assertOfflineApplicationManifest() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val info = app.packageManager.getPackageInfo(
+            app.packageName,
+            PackageManager.GET_PERMISSIONS or PackageManager.GET_PROVIDERS
+        )
+        assertFalse(
+            "The installed offline diary must not request INTERNET",
+            Manifest.permission.INTERNET in info.requestedPermissions.orEmpty()
+        )
+        assertFalse(
+            "The installed offline diary must not auto-initialize Firebase",
+            info.providers.orEmpty().any { it.name == "com.google.firebase.provider.FirebaseInitProvider" }
+        )
     }
 
     private fun recordDiaryEntriesOffline() {
