@@ -16,10 +16,15 @@ sealed interface AiUiState {
     data class Error(val error: String) : AiUiState
 }
 
-class BabyViewModel(application: Application) : AndroidViewModel(application) {
+class BabyViewModel internal constructor(
+    application: Application,
+    private val repository: BabyRepository,
+) : AndroidViewModel(application) {
 
-    private val babyDao = BabyDatabase.getDatabase(application).babyDao()
-    private val repository = BabyRepository(babyDao)
+    constructor(application: Application) : this(
+        application,
+        BabyRepository(BabyDatabase.getDatabase(application).babyDao()),
+    )
 
     // UI States
     val babyProfile: StateFlow<BabyProfile?> = repository.babyProfile
@@ -116,7 +121,7 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startSleep(timestamp: Long = System.currentTimeMillis(), notes: String = "") {
+    fun startSleep(timestamp: Long = System.currentTimeMillis(), notes: String = "") =
         viewModelScope.launch {
             repository.insertLog(LogEntry(
                 type = "SLEEP",
@@ -126,9 +131,8 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
             ))
             generateDynamicInsights()
         }
-    }
 
-    fun stopSleep(timestamp: Long = System.currentTimeMillis()) {
+    fun stopSleep(timestamp: Long = System.currentTimeMillis()) =
         viewModelScope.launch {
             val activeSleep = logEntries.value.firstOrNull { it.type == "SLEEP" && it.isSleepActive }
             if (activeSleep != null) {
@@ -141,7 +145,6 @@ class BabyViewModel(application: Application) : AndroidViewModel(application) {
             }
             generateDynamicInsights()
         }
-    }
 
     fun addDiaper(status: String, color: String, notes: String, timestamp: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
