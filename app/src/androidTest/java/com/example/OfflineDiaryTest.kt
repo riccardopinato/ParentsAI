@@ -48,6 +48,21 @@ class OfflineDiaryTest {
             "The installed offline diary must not request INTERNET",
             Manifest.permission.INTERNET in info.requestedPermissions.orEmpty()
         )
+        // User-selected content URIs do not need broad access to the child's device library.
+        val forbiddenPermissions = listOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        )
+        for (permission in forbiddenPermissions) {
+            assertFalse(
+                "The installed offline diary must not request $permission",
+                permission in info.requestedPermissions.orEmpty()
+            )
+        }
         assertFalse(
             "The installed offline diary must not auto-initialize Firebase",
             info.providers.orEmpty().any { it.name == "com.google.firebase.provider.FirebaseInitProvider" }
