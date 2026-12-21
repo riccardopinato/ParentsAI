@@ -1,6 +1,6 @@
 # GenitoriAI · ParentsAI
 
-Prototipo Android per genitori e caregiver. La bozza comprende un diario quotidiano, routine, crescita, tappe, album, backup e un assistente sperimentale. La [Product Bible](PRODUCT_BIBLE.md) definisce la prima versione e la [roadmap](ROADMAP.md) registra i criteri di verifica.
+Prototipo Android per genitori e caregiver. La bozza comprende un diario quotidiano, routine, crescita, tappe, album, ed esportazione di backup. Il Copilota AI è disattivato. La [Product Bible](PRODUCT_BIBLE.md) definisce la prima versione e la [roadmap](ROADMAP.md) registra i criteri di verifica.
 
 ## Avvio su Android
 
@@ -18,4 +18,4 @@ Esegui la configurazione `app` su un dispositivo Android o un emulatore con API 
 gradle :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Usa un profilo fittizio per provare il diario. La verifica del percorso offline non richiede una chiave Gemini. Il file `.env.example` contiene il valore di esempio usato dalla build.
+Usa un profilo fittizio per provare il diario. La build offline dello Sprint 0 non integra Firebase AI/App Check né configura chiavi Gemini. Lo smoke test esistente verifica sul pacchetto installato l'assenza del permesso INTERNET e del provider di inizializzazione Firebase, prima di registrare e riaprire un diario sintetico in modalità aereo.
