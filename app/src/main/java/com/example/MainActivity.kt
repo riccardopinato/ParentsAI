@@ -377,7 +377,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
             }
 
             // Dialogs
-            val activeSleep = logEntries.firstOrNull { it.type == "SLEEP" && it.isSleepActive }
+            val activeSleep = logEntries.currentSleepTimer()
             when (showAddLogDialog) {
                 "FEED" -> QuickFeedDialog(
                     onDismiss = { showAddLogDialog = null },
@@ -394,7 +394,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                         showAddLogDialog = null
                     },
                     onStopSleep = {
-                        viewModel.stopSleep()
+                        activeSleep?.let { viewModel.stopSleep(expectedId = it.id) }
                         showAddLogDialog = null
                     },
                     onSavePastSleep = { mins, notes ->
@@ -448,23 +448,27 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
 // ==========================================
 // 1. DASHBOARD TAB
 // ==========================================
+private fun List<LogEntry>.currentSleepTimer(): LogEntry? =
+    asSequence().filter { it.type == "SLEEP" && it.isSleepActive }
+        .maxWithOrNull(compareBy<LogEntry>({ it.timestamp }, { it.id }))
+
 @Composable
 fun ActiveTrackerCard(
     profile: BabyProfile?,
     logs: List<LogEntry>,
     onNavigateToCopilot: () -> Unit,
-    onWakeUp: () -> Unit
+    onWakeUp: (Long) -> Unit
 ) {
-    val lastSleep = logs.firstOrNull { it.type == "SLEEP" }
-    val isSleeping = lastSleep?.isSleepActive == true
+    val activeSleep = logs.currentSleepTimer()
+    val lastSleep = activeSleep ?: logs.firstOrNull { it.type == "SLEEP" }
     val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     var elapsedMs by remember { mutableStateOf(0L) }
 
-    LaunchedEffect(lastSleep, isSleeping) {
-        if (isSleeping && lastSleep != null) {
+    LaunchedEffect(activeSleep) {
+        if (activeSleep != null) {
             while (true) {
-                elapsedMs = System.currentTimeMillis() - lastSleep.timestamp
+                elapsedMs = (System.currentTimeMillis() - activeSleep.timestamp).coerceAtLeast(0L)
                 kotlinx.coroutines.delay(1000L)
             }
         }
@@ -474,7 +478,7 @@ fun ActiveTrackerCard(
         lastSleep?.timestamp?.let { formatter.format(Date(it)) } ?: "13:15"
     }
 
-    if (isSleeping) {
+    if (activeSleep != null) {
         val h = elapsedMs / 3600000
         val m = (elapsedMs % 3600000) / 60000
         val s = (elapsedMs % 60000) / 1000
@@ -627,7 +631,7 @@ fun ActiveTrackerCard(
                     }
 
                     OutlinedButton(
-                        onClick = onWakeUp,
+                        onClick = { onWakeUp(activeSleep.id) },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF8A93B0)),
                         border = BorderStroke(1.dp, Color(0xFF3A4060)),
                         shape = RoundedCornerShape(16.dp),
@@ -1566,7 +1570,7 @@ fun DashboardTab(
                 profile = profile,
                 logs = logs,
                 onNavigateToCopilot = { onNavigateToCopilot("ROUTINE") },
-                onWakeUp = { viewModel.stopSleep() }
+                onWakeUp = { id -> viewModel.stopSleep(expectedId = id) }
             )
         }
 
