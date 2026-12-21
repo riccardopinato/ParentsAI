@@ -237,6 +237,15 @@ object BackupService {
         context.startActivity(Intent.createChooser(intent, "Condividi Backup"))
     }
 
+    internal fun inspectLegacyBackup(
+        context: Context,
+        zipUri: Uri,
+        checkActive: () -> Unit
+    ): LegacyBackupSummary =
+        context.contentResolver.openInputStream(zipUri)?.use { input ->
+            LegacyBackupInspector.inspect(input, context.cacheDir, checkActive)
+        } ?: throw BackupPreviewException(BackupPreviewProblem.UNREADABLE)
+
     /**
      * Legacy ZIP restore used to erase records as entries were read and allowed
      * untrusted paths in photos/. It is disabled until inspect/stage/snapshot

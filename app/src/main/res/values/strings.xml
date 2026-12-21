@@ -1,3 +1,21 @@
 <resources>
     <string name="app_name">GenitoriAI</string>
+
+    <string name="backup_preview_title">Controlla un backup</string>
+    <string name="backup_preview_subtitle">Mostra il contenuto dello ZIP senza importarlo</string>
+    <string name="backup_preview_loading">Lettura del backup…</string>
+    <string name="backup_preview_full">Formato precedente · backup completo</string>
+    <string name="backup_preview_light">Formato precedente · backup leggero (senza file foto)</string>
+    <string name="backup_preview_profile_present">Profilo presente</string>
+    <string name="backup_preview_profile_absent">Profilo non presente</string>
+    <string name="backup_preview_records">Registrazioni: %1$d · Routine: %2$d\nTappe: %3$d · Misurazioni: %4$d</string>
+    <string name="backup_preview_photos">Foto elencate: %1$d · File foto presenti: %2$d</string>
+    <string name="backup_preview_photo_warning">Il numero dei file foto non coincide con quello delle foto elencate.</string>
+    <string name="backup_preview_legacy_notice">Questo formato non ha un manifesto di integrità. È possibile solo consultare il riepilogo; il ripristino resta disattivato.</string>
+    <string name="backup_preview_unknown">Formato di backup non riconosciuto.</string>
+    <string name="backup_preview_damaged">ZIP danneggiato o contenuto non coerente.</string>
+    <string name="backup_preview_large">Lo ZIP supera i limiti di questa verifica.</string>
+    <string name="backup_preview_unreadable">Impossibile leggere il file selezionato.</string>
+    <string name="backup_preview_no_changes">Il diario non è stato modificato.</string>
+    <string name="backup_preview_close">Chiudi</string>
 </resources>
