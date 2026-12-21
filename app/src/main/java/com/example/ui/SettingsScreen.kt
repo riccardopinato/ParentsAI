@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,16 +25,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.BabyDatabase
 import com.example.data.BabyProfile
+import com.example.service.BackupPreviewException
+import com.example.service.BackupPreviewProblem
 import com.example.service.BackupService
+import com.example.service.LegacyBackupSummary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import kotlin.coroutines.coroutineContext
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -51,8 +61,8 @@ fun SettingsScreen(
     var photosFolderSize by remember { mutableStateOf("Calcolo...") }
     var isLoading by remember { mutableStateOf(false) }
     var loadingText by remember { mutableStateOf("") }
-    var showSuccessDialog by remember { mutableStateOf(false) }
-    var restoredCountMessage by remember { mutableStateOf("") }
+    var backupPreview by remember { mutableStateOf<LegacyBackupSummary?>(null) }
+    var backupPreviewProblem by remember { mutableStateOf<BackupPreviewProblem?>(null) }
 
     // Profile form states
     var babyName by remember(profile) { mutableStateOf(profile?.name ?: "Noah") }
@@ -67,23 +77,26 @@ fun SettingsScreen(
         photosFolderSize = BackupService.getPhotosFolderSize(context)
     }
 
-    // Restore Launcher
-    val restoreLauncher = rememberLauncherForActivityResult(
+    val previewLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) {
+        if (uri != null && !isLoading) {
+            backupPreview = null
+            backupPreviewProblem = null
             isLoading = true
-            loadingText = "Ripristino dati in corso..."
+            loadingText = context.getString(R.string.backup_preview_loading)
             coroutineScope.launch {
                 try {
-                    val count = withContext(Dispatchers.IO) {
-                        BackupService.restoreFromBackup(context, babyDao, uri)
+                    backupPreview = withContext(Dispatchers.IO) {
+                        val ioContext = coroutineContext
+                        BackupService.inspectLegacyBackup(context, uri) { ioContext.ensureActive() }
                     }
-                    photosFolderSize = BackupService.getPhotosFolderSize(context)
-                    restoredCountMessage = "Ripristino completato con successo!\nSono stati importati $count elementi."
-                    showSuccessDialog = true
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Errore durante il ripristino: ${e.message}", Toast.LENGTH_LONG).show()
+                } catch (e: BackupPreviewException) {
+                    backupPreviewProblem = e.problem
+                } catch (_: IOException) {
+                    backupPreviewProblem = BackupPreviewProblem.UNREADABLE
+                } catch (_: SecurityException) {
+                    backupPreviewProblem = BackupPreviewProblem.UNREADABLE
                 } finally {
                     isLoading = false
                 }
@@ -402,20 +415,13 @@ fun SettingsScreen(
                                 }
                             )
 
-                            // Backup Tile 3: Import Backup
                             SettingsActionRow(
                                 icon = Icons.Default.CloudDownload,
-                                title = "Importa backup",
-                                subtitle = "Temporaneamente non disponibile: ripristino sicuro in preparazione",
+                                title = stringResource(R.string.backup_preview_title),
+                                subtitle = stringResource(R.string.backup_preview_subtitle),
                                 iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 iconColor = MaterialTheme.colorScheme.tertiary,
-                                onClick = {
-                                    Toast.makeText(
-                                        context,
-                                        "Ripristino ZIP temporaneamente disabilitato per proteggere i dati del bambino.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
+                                onClick = { if (!isLoading) previewLauncher.launch("application/zip") }
                             )
 
                             // Backup Tile 4: Clean old backups
@@ -506,33 +512,50 @@ fun SettingsScreen(
                 }
             }
 
-            // Success Dialog
-            if (showSuccessDialog) {
+            val preview = backupPreview
+            val problem = backupPreviewProblem
+            if (preview != null || problem != null) {
+                val dismiss = { backupPreview = null; backupPreviewProblem = null }
                 AlertDialog(
-                    onDismissRequest = { showSuccessDialog = false },
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Success",
-                                tint = Color(0xFF4CAF50),
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("Ripristino Pronto!")
-                        }
-                    },
+                    onDismissRequest = dismiss,
+                    title = { Text(stringResource(R.string.backup_preview_title)) },
                     text = {
-                        Text(
-                            text = restoredCountMessage,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (preview != null) {
+                                Text(stringResource(
+                                    if (preview.full) R.string.backup_preview_full else R.string.backup_preview_light
+                                ))
+                                Text(stringResource(
+                                    if (preview.profilePresent) R.string.backup_preview_profile_present
+                                    else R.string.backup_preview_profile_absent
+                                ))
+                                Text(stringResource(
+                                    R.string.backup_preview_records, preview.logs, preview.routines,
+                                    preview.milestones, preview.growthRecords
+                                ))
+                                Text(stringResource(
+                                    R.string.backup_preview_photos, preview.photosIndexed, preview.photoFilesPresent
+                                ))
+                                if (preview.full && preview.photosIndexed != preview.photoFilesPresent) {
+                                    Text(stringResource(R.string.backup_preview_photo_warning))
+                                }
+                                Text(stringResource(R.string.backup_preview_legacy_notice))
+                            } else if (problem != null) {
+                                Text(stringResource(when (problem) {
+                                    BackupPreviewProblem.UNRECOGNIZED -> R.string.backup_preview_unknown
+                                    BackupPreviewProblem.DAMAGED -> R.string.backup_preview_damaged
+                                    BackupPreviewProblem.TOO_LARGE -> R.string.backup_preview_large
+                                    BackupPreviewProblem.UNREADABLE -> R.string.backup_preview_unreadable
+                                }))
+                            }
+                            Text(stringResource(R.string.backup_preview_no_changes))
+                        }
                     },
                     confirmButton = {
-                        Button(onClick = { showSuccessDialog = false }) {
-                            Text("Chiudi")
-                        }
+                        TextButton(onClick = dismiss) { Text(stringResource(R.string.backup_preview_close)) }
                     }
                 )
             }
