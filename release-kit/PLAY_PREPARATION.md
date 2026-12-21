@@ -1,12 +1,12 @@
 # GenitoriAI — preparazione Google Play per dati di genitori e minori
 
-Fonte: checklist burocratica App Factory 09/12/2026, sez. 1–12; sorgente `283ba90bb337b36bfb3487f63a32022acf266894`. **NON STORE READY / NESSUN PASS**, prototipo con dati sensibili. Feature effettive da verificare su candidate AAB prima di ogni dichiarazione.
+Fonte: checklist burocratica App Factory 09/12/2026, sez. 1–12; sorgente `036636a30c0873b6ff306fc5ddf6a7f286b6c317`. **NON STORE READY / NESSUN PASS**, prototipo con dati sensibili. Feature effettive da verificare su candidate AAB prima di ogni dichiarazione.
 
 ## Obblighi specifici
 - [ ] **ALTA PRIORITÀ PRIVACY**: diario, crescita/tappe, foto, routine e dati relativi ai figli: valutare titolarità, consenso genitoriale, dati minori, minimizzazione, retention e accesso, oltre a DPIA quando pertinente.
 - [ ] Distingue utenti destinatari **genitori/caregiver** dai minori raffigurati/trattati; dichiarazione target audience/famiglie fondata su uso reale e policy Google Play.
-- [ ] Firebase AI + App Check presenti nelle dipendenze: audit di prompt/immagini inviati ai fornitori, log, modelli, regioni, subprocessors e misure di sicurezza; assenza chiave Gemini non prova trattamento offline.
-- [ ] CAMERA/READ_MEDIA_IMAGES e legacy storage: preferire sistema Photo Picker, disclosure, opt-in e gestione cancellazione dei contenuti.
+- [ ] Copilota disattivato; Firebase AI/App Check non dichiarati e `INTERNET` rimosso nel manifest sorgente. [Smoke Android Debug offline](https://github.com/riccardopinato/ParentsAI/actions/runs/50311735724): nessun permesso INTERNET o inizializzazione Firebase nella build testata. Verificare separatamente dipendenze, merged manifest e traffico del candidato AAB firmato. Riesaminare invii, consenso e fornitori solo prima di un’eventuale futura integrazione AI.
+- [ ] CAMERA / READ_MEDIA_IMAGES e storage legacy risultano dichiarati; il picker sorgente usa `GetContent`. Verificare necessità effettiva dei permessi, migrazione al Photo Picker se applicabile, opt-in, cancellazione e percorso backup o condivisione esplicita.
 - [ ] Package `com.aistudio.genitoriai.vpxmbq` da confermare e proteggere da mutazioni non intenzionali; app demo non prova una reale identità di rilascio.
 - [ ] Non promuovere assistente a consulenza medica/pediatrica senza un accurato perimetro di sicurezza e disclaimer; evitare diagnosi e garanzie su salute/sviluppo.
 
