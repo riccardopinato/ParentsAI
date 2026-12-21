@@ -23,6 +23,12 @@ class BabyRepository(private val babyDao: BabyDao) {
         babyDao.insertLog(entry)
     }
 
+    suspend fun startSleepTimer(timestamp: Long, notes: String): Boolean =
+        babyDao.startSleepTimer(timestamp, notes)
+
+    suspend fun stopSleepTimer(timestamp: Long, expectedId: Long?): Boolean =
+        babyDao.stopSleepTimer(timestamp, expectedId)
+
     suspend fun deleteLogById(id: Long) {
         babyDao.deleteLogById(id)
     }

@@ -23,6 +23,34 @@ interface BabyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(entry: LogEntry)
 
+    @Query("SELECT * FROM log_entries WHERE type = 'SLEEP' AND isSleepActive = 1 ORDER BY timestamp DESC, id DESC LIMIT 2")
+    suspend fun getActiveSleepTimers(): List<LogEntry>
+
+    @Query("SELECT * FROM log_entries WHERE id = :id AND type = 'SLEEP' AND isSleepActive = 1")
+    suspend fun getActiveSleepTimer(id: Long): LogEntry?
+
+    @Query("UPDATE log_entries SET isSleepActive = 0, sleepEndTime = :endTime, durationMins = :duration WHERE id = :id AND type = 'SLEEP' AND isSleepActive = 1")
+    suspend fun finishSleepTimer(id: Long, endTime: Long, duration: Int): Int
+
+    @Transaction
+    suspend fun startSleepTimer(timestamp: Long, notes: String): Boolean {
+        if (getActiveSleepTimers().isNotEmpty()) return false
+        insertLog(LogEntry(type = "SLEEP", timestamp = timestamp, isSleepActive = true, diaperNotes = notes))
+        return true
+    }
+
+    @Transaction
+    suspend fun stopSleepTimer(timestamp: Long, expectedId: Long?): Boolean {
+        // An explicit ID from the screen lets us stop the displayed timer
+        // without touching a different or historical duplicate. A cold stop
+        // with no ID may only operate on an unambiguous active record.
+        val active = if (expectedId == null) getActiveSleepTimers().singleOrNull() else getActiveSleepTimer(expectedId)
+        if (active == null) return false
+        val endTime = timestamp.coerceAtLeast(active.timestamp)
+        val duration = ((endTime - active.timestamp) / 60_000L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        return finishSleepTimer(active.id, endTime, duration) == 1
+    }
+
     @Query("DELETE FROM log_entries WHERE id = :id")
     suspend fun deleteLogById(id: Long)
 

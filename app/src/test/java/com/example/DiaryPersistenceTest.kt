@@ -142,6 +142,60 @@ class DiaryPersistenceTest {
         }
     }
 
+    @Test
+    fun legacyDuplicatesRemainUntouchedUntilAnExplicitTimerIsStopped() = runBlocking {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val name = "nanna-legacy-${UUID.randomUUID()}"
+        val database = Room.databaseBuilder(application, BabyDatabase::class.java, name).build()
+        try {
+            val dao = database.babyDao()
+            val old = LogEntry(id = 10, type = "SLEEP", timestamp = 60_000, isSleepActive = true)
+            val shown = otherTimer(id = 12)
+            val feed = LogEntry(id = 13, type = "FEED", timestamp = 240_000, quantityMl = 90)
+            dao.insertLog(old)
+            dao.insertLog(shown)
+            dao.insertLog(feed)
+            val original = dao.getAllLogs().associateBy { it.id }
+
+            assertEquals(false, dao.startSleepTimer(timestamp = 245_000, notes = "no duplicate"))
+            assertEquals(false, dao.stopSleepTimer(timestamp = 300_000, expectedId = null))
+            assertEquals(original, dao.getAllLogs().associateBy { it.id })
+
+            assertEquals(true, dao.stopSleepTimer(timestamp = 300_000, expectedId = shown.id))
+            assertEquals(false, dao.stopSleepTimer(timestamp = 360_000, expectedId = shown.id))
+            assertEquals(
+                original + (shown.id to shown.copy(isSleepActive = false, sleepEndTime = 300_000, durationMins = 2)),
+                dao.getAllLogs().associateBy { it.id },
+            )
+        } finally {
+            database.close()
+            application.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun staleStopIdCannotCloseANewTimer() = runBlocking {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val name = "nanna-stale-stop-${UUID.randomUUID()}"
+        val database = Room.databaseBuilder(application, BabyDatabase::class.java, name).build()
+        try {
+            val dao = database.babyDao()
+            dao.startSleepTimer(timestamp = 60_000, notes = "")
+            val first = dao.getActiveSleepTimers().single()
+            assertTrue(dao.stopSleepTimer(timestamp = 120_000, expectedId = first.id))
+            assertTrue(dao.startSleepTimer(timestamp = 180_000, notes = "new nap"))
+            val second = dao.getActiveSleepTimers().single()
+            assertEquals(false, dao.stopSleepTimer(timestamp = 240_000, expectedId = first.id))
+            assertEquals(second, dao.getActiveSleepTimers().single())
+        } finally {
+            database.close()
+            application.deleteDatabase(name)
+        }
+    }
+
+    private fun otherTimer(id: Long): LogEntry =
+        LogEntry(id = id, type = "SLEEP", timestamp = 180_000, diaperNotes = "keep", isSleepActive = true)
+
     private fun withDatabase(context: Context, name: String, block: (BabyDatabase) -> Unit) {
         val database = Room.databaseBuilder(context, BabyDatabase::class.java, name).build()
         try {

@@ -123,27 +123,12 @@ class BabyViewModel internal constructor(
 
     fun startSleep(timestamp: Long = System.currentTimeMillis(), notes: String = "") =
         viewModelScope.launch {
-            repository.insertLog(LogEntry(
-                type = "SLEEP",
-                timestamp = timestamp,
-                isSleepActive = true,
-                diaperNotes = notes
-            ))
-            generateDynamicInsights()
+            if (repository.startSleepTimer(timestamp, notes)) generateDynamicInsights()
         }
 
-    fun stopSleep(timestamp: Long = System.currentTimeMillis()) =
+    fun stopSleep(timestamp: Long = System.currentTimeMillis(), expectedId: Long? = null) =
         viewModelScope.launch {
-            val activeSleep = logEntries.value.firstOrNull { it.type == "SLEEP" && it.isSleepActive }
-            if (activeSleep != null) {
-                val diffMins = ((timestamp - activeSleep.timestamp) / 60000L).toInt().coerceAtLeast(1)
-                repository.insertLog(activeSleep.copy(
-                    isSleepActive = false,
-                    sleepEndTime = timestamp,
-                    durationMins = diffMins
-                ))
-            }
-            generateDynamicInsights()
+            if (repository.stopSleepTimer(timestamp, expectedId)) generateDynamicInsights()
         }
 
     fun addDiaper(status: String, color: String, notes: String, timestamp: Long = System.currentTimeMillis()) {
