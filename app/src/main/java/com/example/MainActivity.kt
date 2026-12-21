@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 45398)
-Total output lines: 4260
-
 package com.example
 
 import android.graphics.Bitmap
@@ -1383,7 +1380,1506 @@ fun ProgressSummaryCard(profile: BabyProfile?, logs: List<LogEntry>) {
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("🥣", fontSize = 12.sp)
-                              …15398 tokens truncated…axWidth()
+                                }
+                                Text(
+                                    text = "$todaySolids / $targetSolids Pappe Solide",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(90.dp)
+                        .weight(0.7f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        progress = { totalProgress / 100f },
+                        modifier = Modifier.size(80.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 8.dp,
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "$totalProgress%",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Routine",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ShareSummaryCard(profile: BabyProfile?, logs: List<LogEntry>, quote: String) {
+    val context = LocalContext.current
+    val babyName = profile?.name ?: "Bambino"
+
+    val todayCal = Calendar.getInstance()
+    val todayYear = todayCal.get(Calendar.YEAR)
+    val todayDayOfYear = todayCal.get(Calendar.DAY_OF_YEAR)
+
+    val logsToday = logs.filter { log ->
+        val logCal = Calendar.getInstance().apply { timeInMillis = log.timestamp }
+        logCal.get(Calendar.YEAR) == todayYear && logCal.get(Calendar.DAY_OF_YEAR) == todayDayOfYear
+    }
+
+    val feeds = logsToday.filter { it.type == "FEED" }.size
+    val sleepHours = String.format(Locale.US, "%.1f", logsToday.filter { it.type == "SLEEP" }.sumOf { it.durationMins } / 60.0)
+
+    val finalQuote = quote.ifEmpty {
+        if (feeds >= 4) {
+            "Oggi $babyName è un piccolo sole! Cresce visibilmente e rasserena tutta la casa. State facendo un lavoro meraviglioso, super genitori! ✨"
+        } else {
+            "$babyName si sta godendo una giornata tranquilla di riposo e coccole. Ricordate di respirare e godervi ogni piccolo istante! 💕"
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("share_summary_card"),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(3.5.dp, MaterialTheme.colorScheme.secondary),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(6.dp)
+                .background(Color.White, shape = RoundedCornerShape(18.dp))
+                .border(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f), shape = RoundedCornerShape(18.dp))
+                .padding(16.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("✨", fontSize = 18.sp)
+                    Text(
+                        text = "La Card Condivisibile del Giorno",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Text(
+                    text = "“ $finalQuote ”",
+                    fontSize = 14.sp,
+                    fontStyle = FontStyle.Italic,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("🍼 $feeds pappe", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("•", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("😴 ${sleepHours}h nanna", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                }
+
+                Button(
+                    onClick = {
+                        val shareText = "Il mio piccolo traguardo di oggi con GenitoriAI! 🌟\n\n$finalQuote\n\n🍼 Pappe: $feeds | 😴 Sonno: ${sleepHours}h\nCresciamo felici giorno dopo giorno! 💕"
+                        val intent = Intent().apply {
+                            action = Intent.ACTION_SEND
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Condividi i progressi con la famiglia"))
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                    shape = RoundedCornerShape(100),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Condividi",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Condividi i progressi",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DashboardTab(
+    profile: BabyProfile?,
+    logs: List<LogEntry>,
+    routineItems: List<RoutineItem>,
+    dailyAdvice: String,
+    patternInsight: String,
+    motivationalQuote: String,
+    milestones: List<Milestone>,
+    growthRecords: List<GrowthRecord>,
+    photoEntries: List<PhotoEntry>,
+    onAddLogClick: (String) -> Unit,
+    onNavigateToCopilot: (String?) -> Unit,
+    onNavigateToSubScreen: (SubScreen) -> Unit,
+    onAskQuestionClick: () -> Unit,
+    viewModel: BabyViewModel
+) {
+    val context = LocalContext.current
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("dashboard_list")
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // 1. Active Sleep Status Card
+        item {
+            ActiveTrackerCard(
+                profile = profile,
+                logs = logs,
+                onNavigateToCopilot = { onNavigateToCopilot("ROUTINE") },
+                onWakeUp = { id -> viewModel.stopSleep(expectedId = id) }
+            )
+        }
+
+        // 2. Routine Timeline Card (Horizontal routine predicted for today)
+        item {
+            RoutineTimeline(
+                routineItems = routineItems,
+                onOptimizeClick = { onNavigateToCopilot("ROUTINE") }
+            )
+        }
+
+        // 3. Quick Actions Grid 2x2
+        item {
+            Text(
+                text = "Registrazione Rapida",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        item {
+            QuickActionsGrid2x2(
+                onFeedClick = { onAddLogClick("FEED") },
+                onSleepClick = { onAddLogClick("SLEEP") },
+                onDiaperClick = { onAddLogClick("DIAPER") },
+                onSolidClick = { onAddLogClick("SOLID") }
+            )
+        }
+
+        // 4. Progress Summary Card ("Il tuo riepilogo di oggi")
+        item {
+            ProgressSummaryCard(profile = profile, logs = logs)
+        }
+
+        // 5. GenitoriAI Postcard (Shareable daily achievements)
+        item {
+            ShareSummaryCard(profile = profile, logs = logs, quote = motivationalQuote)
+        }
+
+        // 5b. Daily Advice Card (Consiglio del giorno with Ask a Question)
+        item {
+            DailyAdviceCard(
+                advice = dailyAdvice.ifEmpty { "Caricamento consiglio personalizzato..." },
+                onAskQuestionClick = onAskQuestionClick
+            )
+        }
+
+        // 6. Growth Chart Preview Card (Steps / weights & heights)
+        item {
+            val latestW = growthRecords.lastOrNull()?.weightKg
+            val latestH = growthRecords.lastOrNull()?.heightCm
+            val latestHead = growthRecords.lastOrNull()?.headCircumferenceCm
+            GrowthPreviewCard(
+                latestWeight = latestW,
+                latestHeight = latestH,
+                latestHead = latestHead,
+                onTap = { onNavigateToSubScreen(SubScreen.GROWTH) }
+            )
+        }
+
+        // 7. Last Unlocked Milestone Card
+        item {
+            val lastMilestone = milestones.lastOrNull()
+            LastMilestoneCard(
+                milestone = lastMilestone,
+                onTap = { onNavigateToSubScreen(SubScreen.MILESTONES) }
+            )
+        }
+
+        // 8. Photo Album Preview Grid Card
+        item {
+            PhotoBookPreviewCard(
+                photoEntries = photoEntries,
+                onTap = { onNavigateToSubScreen(SubScreen.PHOTO_BOOK) }
+            )
+        }
+
+        // 9. PDF Weekly Report Generation Card
+        item {
+            WeeklyReportCard(
+                profile = profile,
+                logs = logs,
+                milestones = milestones,
+                growthRecords = growthRecords,
+                onShareReport = { file ->
+                    try {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Condividi Report Settimanale PDF"))
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        Toast.makeText(context, "Impossibile condividere il file PDF", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+
+        // 10. GenitoriAI Insight Card
+        item {
+            GenitoriAiInsightCard(profile = profile, insight = patternInsight, onNavigateToCopilot = { onNavigateToCopilot("CRY") })
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+fun GrowthPreviewCard(
+    latestWeight: Double?,
+    latestHeight: Double?,
+    latestHead: Double?,
+    onTap: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onTap)
+            .testTag("growth_preview_card"),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("📈", fontSize = 22.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Crescita e Percentili", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = "Dettagli")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Peso", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (latestWeight != null) "$latestWeight kg" else "--", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Altezza", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (latestHeight != null) "$latestHeight cm" else "--", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.secondary)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Cranio", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (latestHead != null) "$latestHead cm" else "--", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AccentPappa)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LastMilestoneCard(
+    milestone: Milestone?,
+    onTap: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onTap)
+            .testTag("last_milestone_card"),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🌟", fontSize = 22.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Ultimo Traguardo Raggiunto", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = "Dettagli")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            if (milestone != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val context = LocalContext.current
+                    if (milestone.photoPaths.isNotBlank()) {
+                        val imgSource = com.example.ui.getPhotoPainterOrPath(context, milestone.photoPaths)
+                        Box(modifier = Modifier.size(60.dp).clip(RoundedCornerShape(12.dp))) {
+                            if (imgSource is Int) {
+                                Image(
+                                    painter = painterResource(imgSource),
+                                    contentDescription = "Milestone preview",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = imgSource,
+                                    contentDescription = "Milestone preview",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("🌟", fontSize = 24.sp)
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(milestone.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                        val sdf = SimpleDateFormat("dd MMMM yyyy", Locale.ITALIAN)
+                        Text(sdf.format(Date(milestone.timestamp)), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!milestone.description.isNullOrBlank()) {
+                            Text(milestone.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "Nessun traguardo registrato. Tocca per iniziare a salvare i ricordi!",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PhotoBookPreviewCard(
+    photoEntries: List<PhotoEntry>,
+    onTap: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onTap)
+            .testTag("photo_book_preview_card"),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("📸", fontSize = 22.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Diario Fotografico", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = "Dettagli")
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            if (photoEntries.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val context = LocalContext.current
+                    photoEntries.take(4).forEach { photo ->
+                        val imgSource = com.example.ui.getPhotoPainterOrPath(context, photo.localPath)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                        ) {
+                            if (imgSource is Int) {
+                                Image(
+                                    painter = painterResource(imgSource),
+                                    contentDescription = "Preview photo",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = imgSource,
+                                    contentDescription = "Preview photo",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        }
+                    }
+                    // fill empty spaces if less than 4 photos
+                    for (i in photoEntries.size until 4) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "Nessuna foto salvata. Tocca per catturare e salvare le prime immagini del bebè!",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun WeeklyReportCard(
+    profile: BabyProfile?,
+    logs: List<LogEntry>,
+    milestones: List<Milestone>,
+    growthRecords: List<GrowthRecord>,
+    onShareReport: (File) -> Unit
+) {
+    val context = LocalContext.current
+    val babyName = profile?.name ?: "Noah"
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("weekly_report_card"),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("📄", fontSize = 22.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Report Settimanale PDF", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Esporta report settimanale PDF con grafici, routine e traguardi.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Button(
+                onClick = {
+                    val now = System.currentTimeMillis()
+                    val weekStart = now - 7L * 24L * 60L * 60L * 1000L
+                    val weekLogs = logs.filter { it.timestamp in weekStart..now }
+                    val feeds = weekLogs.count { it.type == "FEED" }
+                    val sleepMins = weekLogs.filter { it.type == "SLEEP" }.sumOf { it.durationMins }
+                    val diapers = weekLogs.count { it.type == "DIAPER" }
+                    val latestW = growthRecords.lastOrNull()?.weightKg
+                    val latestH = growthRecords.lastOrNull()?.heightCm
+
+                    val file = com.example.ui.WeeklyReportService.generatePdfReport(
+                        context = context,
+                        babyName = babyName,
+                        feedsCount = feeds,
+                        sleepHours = sleepMins / 60.0,
+                        diapersCount = diapers,
+                        weight = latestW,
+                        height = latestH,
+                        milestonesCount = milestones.size,
+                        aiMessage = "Nessuna analisi AI effettuata per questo report."
+                    )
+
+                    if (file != null) {
+                        onShareReport(file)
+                    } else {
+                        Toast.makeText(context, "Errore durante la creazione del PDF", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+            ) {
+                Text("Genera", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickActionCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    color: Color,
+    bgColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .height(95.dp)
+            .clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = bgColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = color,
+                modifier = Modifier.size(26.dp)
+            )
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+fun DailyAdviceCard(
+    advice: String,
+    onAskQuestionClick: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val startColor = if (isDark) Color(0xFF2E2620) else Color(0xFFFDF6F0)
+    val endColor = if (isDark) Color(0xFF241E1A) else Color(0xFFFEF3E8)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("daily_advice_card"),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(startColor, endColor)
+                    )
+                )
+                .padding(20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(12.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = "Consiglio del giorno",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1.0f)) {
+                    Text(
+                        text = "Consiglio del giorno",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    
+                    Spacer(modifier = Modifier.height(6.dp))
+                    
+                    Text(
+                        text = advice,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 20.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .clickable(onClick = onAskQuestionClick)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Fai una domanda",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Fai una domanda",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdviceCard(advice: String) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("advice_card"),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(3.5.dp, MaterialTheme.colorScheme.secondary),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(5.dp)
+                .background(Color.White, shape = RoundedCornerShape(12.dp))
+                .border(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f), shape = RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(45.dp)
+                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f), shape = CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lightbulb,
+                        contentDescription = "Consiglio del giorno",
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "Consiglio Pediatrico (Linee Guida OMS)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = advice,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ==========================================
+// 2. REGISTRO TAB (HISTORY LOGS)
+// ==========================================
+@Composable
+fun RegistroTab(
+    logs: List<LogEntry>,
+    onLogClick: (LogEntry) -> Unit,
+    onDeleteLog: (Long) -> Unit,
+    onClearAll: () -> Unit
+) {
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Registro Attività",
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            if (logs.isNotEmpty()) {
+                TextButton(
+                    onClick = { showClearConfirm = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(Icons.Default.DeleteSweep, contentDescription = "Svuota")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Svuota tutto")
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (logs.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ListAlt,
+                        contentDescription = "Nessun log",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        "Nessun evento registrato",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "I log giornalieri di sonno, alimentazione e pannolini compariranno qui in ordine cronologico.",
+                        textAlign = TextAlign.Center,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(logs) { log ->
+                    LogItemRow(
+                        log = log,
+                        onClick = { onLogClick(log) },
+                        onDelete = { onDeleteLog(log.id) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Sei sicuro?") },
+            text = { Text("Questa operazione eliminerà definitivamente tutta la cronologia dei dati registrati.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onClearAll()
+                        showClearConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Elimina")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Annulla")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun LogItemRow(
+    log: LogEntry,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateSeparatorFormatter = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
+    val timeStr = formatter.format(Date(log.timestamp))
+    val dateStr = dateSeparatorFormatter.format(Date(log.timestamp))
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .testTag("log_item_${log.id}"),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Icon according to log type
+            val icon = when (log.type) {
+                "FEED" -> Icons.Default.LocalHospital
+                "SLEEP" -> Icons.Default.Bedtime
+                else -> Icons.Default.Opacity
+            }
+            val tint = when (log.type) {
+                "FEED" -> MaterialTheme.colorScheme.primary
+                "SLEEP" -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.tertiary
+            }
+            val label = when (log.type) {
+                "FEED" -> "Pappa"
+                "SLEEP" -> "Nanna"
+                else -> "Pannolino"
+            }
+            val desc = when (log.type) {
+                "FEED" -> "${log.quantityMl} ml"
+                "SLEEP" -> "${log.durationMins} min"
+                else -> if (log.diaperStatus.isNotEmpty()) formatDiaperStatus(log.diaperStatus) else "Cambio"
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(tint.copy(alpha = 0.12f), shape = CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = label,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    if (log.isAiAnalyzed) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(4.dp)
+                                )
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text("AI", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = desc,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (log.diaperNotes.isNotEmpty()) {
+                    Text(
+                        text = log.diaperNotes,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Text(
+                    text = timeStr,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = dateStr,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
+
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Elimina log",
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+// ==========================================
+// 3. COPILOTA AI TAB (AI ANALYZERS)
+// ==========================================
+@Composable
+fun CopilotaTab(
+    viewModel: BabyViewModel,
+    aiState: AiUiState,
+    selectedTool: String?,
+    onSelectedToolChange: (String?) -> Unit,
+    onResetState: () -> Unit
+) {
+    if (selectedTool == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text(
+                text = "Copilota AI Neonatale",
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = "Scatena la potenza dell'AI per comprendere istantaneamente i bisogni del tuo bambino.",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
+            )
+
+            // Grid cards for AI tools
+            Text("Seleziona uno strumento AI", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 12.dp))
+
+            AiToolCard(
+                title = "Chiedi all'Assistente 💬",
+                description = "Fai qualsiasi domanda sull'accudimento, svezzamento o sonno del tuo bambino e ricevi consigli scientifici ed empatici.",
+                color = MaterialTheme.colorScheme.primary,
+                onClick = { onSelectedToolChange("ASK_AI") }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AiToolCard(
+                title = "Analisi del Pianto 🗣️",
+                description = "Registra il pianto e incrocia i dati temporali di pappa e nanna per trovare la causa primaria.",
+                color = MaterialTheme.colorScheme.secondary,
+                onClick = { onSelectedToolChange("CRY") }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AiToolCard(
+                title = "Analisi del Pannolino 💩",
+                description = "Analizza colore e consistenza tramite l'analisi visiva AI per scovare possibili anomalie pediatriche.",
+                color = MaterialTheme.colorScheme.tertiary,
+                onClick = { onSelectedToolChange("DIAPER") }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AiToolCard(
+                title = "Ottimizzatore Routine 🕒",
+                description = "Analizza i dati degli ultimi 7 giorni per predire le routine di sonno e pappa perfette.",
+                color = MaterialTheme.colorScheme.secondary,
+                onClick = { onSelectedToolChange("ROUTINE") }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AiToolCard(
+                title = "Check-up Sviluppo 🌟",
+                description = "Scatta una foto del tuo bambino per confrontare postura e cute con i benchmark dell'OMS.",
+                color = MaterialTheme.colorScheme.error,
+                onClick = { onSelectedToolChange("DEVELOP") }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    } else {
+        // Active tool view
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(onClick = {
+                    onSelectedToolChange(null)
+                    onResetState()
+                }) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when (selectedTool) {
+                        "ASK_AI" -> "Chiedi all'Assistente"
+                        "CRY" -> "Analisi del Pianto"
+                        "DIAPER" -> "Analisi del Pannolino"
+                        "ROUTINE" -> "Ottimizzatore Routine"
+                        else -> "Check-up Sviluppo"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            when (aiState) {
+                is AiUiState.Idle -> {
+                    // Tool inputs
+                    when (selectedTool) {
+                        "ASK_AI" -> AskAiInputView(onAnalyze = { query ->
+                            viewModel.askFreeQuestion(query)
+                        })
+                        "CRY" -> CryAnalysisInputView(onAnalyze = { poppataMin, poppataMl, sonnoMin, sonnoDur, cambioMin, piantoMin, intensita, note, tipoPianto ->
+                            viewModel.runCryAnalysis(poppataMin, poppataMl, sonnoMin, sonnoDur, cambioMin, piantoMin, intensita, note, tipoPianto)
+                        })
+                        "DIAPER" -> DiaperAnalysisInputView(onAnalyze = { b64, notes ->
+                            viewModel.runDiaperAnalysis(b64, "image/jpeg", notes)
+                        })
+                        "ROUTINE" -> RoutineAnalysisInputView(onAnalyze = {
+                            viewModel.runRoutineOptimization()
+                        })
+                        "DEVELOP" -> DevelopAnalysisInputView(onAnalyze = { b64 ->
+                            viewModel.runDevelopmentCheckup(b64, "image/jpeg")
+                        })
+                    }
+                }
+                is AiUiState.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(300.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text("Il Copilota AI sta analizzando i dati...", fontWeight = FontWeight.Medium)
+                            Text("Attendere prego...", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                is AiUiState.Success -> {
+                    AiResultView(result = aiState.result, onBack = {
+                        onResetState()
+                    })
+                }
+                is AiUiState.Error -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp)
+                            .background(
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.ErrorOutline, contentDescription = "Errore", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text("Errore AI", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(aiState.error, fontSize = 13.sp, textAlign = TextAlign.Center)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = onResetState,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Text("Riprova")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AiToolCard(
+    title: String,
+    description: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .testTag("ai_tool_${title.take(10)}"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = color
+                )
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Apri",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = description,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+// ------------------- INPUT VIEWS -------------------
+@Composable
+fun CryAnalysisInputView(
+    onAnalyze: (Int, Int, Int, Int, Int, Int, String, String, String) -> Unit
+) {
+    var minUltimaPoppata by remember { mutableStateOf("120") }
+    var mlPoppata by remember { mutableStateOf("130") }
+    var minUltimoSonno by remember { mutableStateOf("180") }
+    var durataSonnoMin by remember { mutableStateOf("60") }
+    var minUltimoCambio by remember { mutableStateOf("45") }
+    var minInizioPianto by remember { mutableStateOf("10") }
+    var intensita by remember { mutableStateOf("MODERATO") }
+    var note by remember { mutableStateOf("") }
+    var tipoPianto by remember { mutableStateOf("acuto, intermittente con brevi pause") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Dettagli del Pianto e del Contesto", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+
+        OutlinedTextField(
+            value = tipoPianto,
+            onValueChange = { tipoPianto = it },
+            label = { Text("Descrizione acustica pianto") },
+            placeholder = { Text("es. acuto, intermittente, monotono, con pause") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = minUltimaPoppata,
+                onValueChange = { minUltimaPoppata = it },
+                label = { Text("Minuti da poppata") },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = mlPoppata,
+                onValueChange = { mlPoppata = it },
+                label = { Text("Quantità (ml)") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = minUltimoSonno,
+                onValueChange = { minUltimoSonno = it },
+                label = { Text("Minuti da nanna") },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = durataSonnoMin,
+                onValueChange = { durataSonnoMin = it },
+                label = { Text("Durata nanna (min)") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = minUltimoCambio,
+                onValueChange = { minUltimoCambio = it },
+                label = { Text("Minuti da cambio") },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = minInizioPianto,
+                onValueChange = { minInizioPianto = it },
+                label = { Text("Piange da (minuti)") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Text("Intensità del pianto", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf("LIEVE", "MODERATO", "INTENSO", "INCONSOLABILE").forEach { level ->
+                val selected = intensita == level
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable { intensita = level }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        level,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text("Sintomi osservati / Note") },
+            placeholder = { Text("es. muove le gambe, pancia dura, salivazione abbondante") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                onAnalyze(
+                    minUltimaPoppata.toIntOrNull() ?: 120,
+                    mlPoppata.toIntOrNull() ?: 120,
+                    minUltimoSonno.toIntOrNull() ?: 180,
+                    durataSonnoMin.toIntOrNull() ?: 60,
+                    minUltimoCambio.toIntOrNull() ?: 60,
+                    minInizioPianto.toIntOrNull() ?: 10,
+                    intensita,
+                    note,
+                    tipoPianto
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .testTag("analyze_cry_button"),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        ) {
+            Icon(Icons.Default.Mic, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Analizza Pianto con l'AI")
+        }
+    }
+}
+
+@Composable
+fun DiaperAnalysisInputView(
+    onAnalyze: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    var notes by remember { mutableStateOf("") }
+    var selectedImageBase64 by remember { mutableStateOf<String?>(null) }
+    var selectedPhotoName by remember { mutableStateOf("Nessuna foto selezionata") }
+
+    // Preset options for quick trial
+    val presets = listOf(
+        Pair("Normale (Allattamento Seno)", "img_baby_banner"), // reuses image
+        Pair("Sospetto (Scolorito)", "img_baby_icon")
+    )
+
+    // Result launcher for device gallery pick
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let {
+            try {
+                val inputStream: InputStream? = context.contentResolver.openInputStream(it)
+                val bitmap = BitmapFactory.decodeStream(inputStream)
+                val baos = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+                val bytes = baos.toByteArray()
+                selectedImageBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                selectedPhotoName = "Galleria: ${it.lastPathSegment ?: "immagine"}"
+            } catch (e: Exception) {
+                selectedPhotoName = "Errore nel caricamento foto"
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Carica o Seleziona Foto Pannolino", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = { galleryLauncher.launch("image/*") },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+            ) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Galleria", fontSize = 12.sp)
+            }
+
+            // Quick Presets
+            Button(
+                onClick = {
+                    // Inject a mock valid base64 image representing baby diaper to simulate the upload
+                    selectedImageBase64 = "MOCK_BASE64_DIAPER_OK"
+                    selectedPhotoName = "Preset: Normale (Feci Giallo Senape)"
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            ) {
+                Icon(Icons.Default.AutoFixHigh, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Usa Preset", fontSize = 12.sp)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), shape = RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (selectedImageBase64 != null) Icons.Default.CheckCircle else Icons.Default.Info,
+                    contentDescription = null,
+                    tint = if (selectedImageBase64 != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(selectedPhotoName, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("Sintomi correlati o Note") },
+            placeholder = { Text("es. rigurgiti frequenti, irritabilità nel sonno") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = {
+                val b64 = selectedImageBase64 ?: "MOCK_BASE64_DIAPER_OK"
+                onAnalyze(b64, notes)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
                 .padding(top = 8.dp)
                 .testTag("analyze_diaper_button"),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
