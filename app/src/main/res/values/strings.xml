@@ -10,7 +10,8 @@
     <string name="backup_preview_profile_absent">Profilo non presente</string>
     <string name="backup_preview_records">Registrazioni: %1$d · Routine: %2$d\nTappe: %3$d · Misurazioni: %4$d</string>
     <string name="backup_preview_photos">Foto elencate: %1$d · File foto presenti: %2$d</string>
-    <string name="backup_preview_photo_warning">Il numero dei file foto non coincide con quello delle foto elencate.</string>
+    <string name="backup_preview_bundled_photos">Immagini dimostrative integrate (senza file): %1$d</string>
+    <string name="backup_preview_photo_warning">Riferimenti foto distinti senza file nello ZIP: %1$d</string>
     <string name="backup_preview_legacy_notice">Questo formato non ha un manifesto di integrità. È possibile solo consultare il riepilogo; il ripristino resta disattivato.</string>
     <string name="backup_preview_unknown">Formato di backup non riconosciuto.</string>
     <string name="backup_preview_damaged">ZIP danneggiato o contenuto non coerente.</string>

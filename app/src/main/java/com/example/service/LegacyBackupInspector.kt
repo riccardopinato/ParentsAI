@@ -19,7 +19,9 @@ internal data class LegacyBackupSummary(
     val milestones: Int,
     val growthRecords: Int,
     val photosIndexed: Int,
-    val photoFilesPresent: Int
+    val photoFilesPresent: Int,
+    val bundledWithoutFile: Int = 0,
+    val missingPhotoFiles: Int = 0,
 )
 
 internal enum class BackupPreviewProblem { UNRECOGNIZED, DAMAGED, TOO_LARGE, UNREADABLE }
@@ -153,6 +155,25 @@ internal object LegacyBackupInspector {
             if (counts.keys != arrays.keys || !photoIndex.containsAll(files)) {
                 fail(BackupPreviewProblem.DAMAGED)
             }
+            // Optional in newly exported legacy-format archives. A declaration may
+            // describe only the exact bundled drawables, never arbitrary missing photos.
+            val bundled = mutableSetOf<String>()
+            if (manifest.has("bundledPhotoKeysWithoutFile")) {
+                val keys = manifest.opt("bundledPhotoKeysWithoutFile") as? JSONArray
+                    ?: fail(BackupPreviewProblem.DAMAGED)
+                if ((!full && keys.length() != 0) || keys.length() > bundledPhotoKeys.size) {
+                    fail(BackupPreviewProblem.DAMAGED)
+                }
+                for (i in 0 until keys.length()) {
+                    val key = keys.opt(i) as? String ?: fail(BackupPreviewProblem.DAMAGED)
+                    val path = "photos/$key.jpg"
+                    if (key !in bundledPhotoKeys || path !in photoIndex ||
+                        path in files || !bundled.add(path)
+                    ) {
+                        fail(BackupPreviewProblem.DAMAGED)
+                    }
+                }
+            }
             LegacyBackupSummary(
                 full = full,
                 profilePresent = "data/profile.json" in seen,
@@ -161,7 +182,9 @@ internal object LegacyBackupInspector {
                 milestones = counts.getValue("data/milestones.json"),
                 growthRecords = counts.getValue("data/growth_records.json"),
                 photosIndexed = counts.getValue("data/photos_index.json"),
-                photoFilesPresent = files.size
+                photoFilesPresent = files.size,
+                bundledWithoutFile = bundled.size,
+                missingPhotoFiles = if (full) (photoIndex - files - bundled).size else 0,
             )
         }
 

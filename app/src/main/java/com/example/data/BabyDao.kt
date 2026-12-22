@@ -149,7 +149,27 @@ interface BabyDao {
 
     @Query("SELECT * FROM routine_items ORDER BY time ASC, id ASC")
     suspend fun getAllRoutineItems(): List<RoutineItem>
+
+    /** Read all diary tables from one Room transaction, before doing any file I/O. */
+    @Transaction
+    suspend fun readBackupSnapshot(): BackupSnapshot = BackupSnapshot(
+        profile = getBabyProfile(),
+        logs = getAllLogs(),
+        routines = getAllRoutineItems(),
+        milestones = getAllMilestones(),
+        growthRecords = getAllGrowthRecords(),
+        photos = getAllPhotoEntries(),
+    )
 }
+
+data class BackupSnapshot(
+    val profile: BabyProfile?,
+    val logs: List<LogEntry>,
+    val routines: List<RoutineItem>,
+    val milestones: List<Milestone>,
+    val growthRecords: List<GrowthRecord>,
+    val photos: List<PhotoEntry>,
+)
 
 internal val manualRoutineTypes = listOf("FEED", "SLEEP", "DIAPER", "SOLID", "OTHER")
 
