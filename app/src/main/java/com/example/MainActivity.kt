@@ -49,6 +49,10 @@ import com.example.data.BabyProfile
 import com.example.data.GenitoriAiResult
 import com.example.data.LogEntry
 import com.example.data.RoutineItem
+import com.example.data.manualRoutineTypes
+import com.example.data.validManualRoutine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.example.data.Milestone
 import com.example.data.GrowthRecord
 import com.example.data.PhotoEntry
@@ -987,8 +991,13 @@ fun TimelineTappa(time: String, label: String, color: Color) {
 @Composable
 fun RoutineTimeline(
     routineItems: List<RoutineItem>,
-    onOptimizeClick: () -> Unit
+    onOptimizeClick: () -> Unit,
+    onSave: suspend (RoutineItem?, String, String, String) -> Boolean,
+    onDelete: suspend (RoutineItem) -> Boolean
 ) {
+    var editorOpen by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<RoutineItem?>(null) }
+    if (editorOpen) ManualRoutineDialog(selected, onSave, onDelete, { editorOpen = false })
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1014,7 +1023,7 @@ fun RoutineTimeline(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.AutoAwesome,
+                    imageVector = Icons.Default.Schedule,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)
@@ -1022,7 +1031,7 @@ fun RoutineTimeline(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Oggi consigliamo",
+                text = "Routine di oggi",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -1037,6 +1046,11 @@ fun RoutineTimeline(
             )
         }
 
+        Text("Orari indicativi, da adattare alla giornata. Non sono prescrizioni.",
+            style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { selected = null; editorOpen = true },
+            modifier = Modifier.testTag("routine_add")) { Text("Aggiungi orario") }
+        if (routineItems.isEmpty()) Text("Nessun orario registrato.")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1045,10 +1059,15 @@ fun RoutineTimeline(
         ) {
             routineItems.forEach { item ->
                 val emoji = when {
-                    item.type == "FEED" || item.label.contains("poppata", ignoreCase = true) || item.label.contains("biberon", ignoreCase = true) || item.label.contains("allattamento", ignoreCase = true) -> "🤱"
-                    item.type == "SLEEP" || item.label.contains("sonno", ignoreCase = true) || item.label.contains("nanna", ignoreCase = true) -> "😴"
-                    item.type == "DIAPER" || item.label.contains("pannolino", ignoreCase = true) -> "🧷"
-                    item.type == "SOLID" || item.label.contains("pappa", ignoreCase = true) -> "🥄"
+                    item.type == "FEED" -> "🤱"
+                    item.type == "SLEEP" -> "😴"
+                    item.type == "DIAPER" -> "🧷"
+                    item.type == "SOLID" -> "🥄"
+                    item.type == "OTHER" -> "✨"
+                    item.label.contains("poppata", ignoreCase = true) || item.label.contains("biberon", ignoreCase = true) || item.label.contains("allattamento", ignoreCase = true) -> "🤱"
+                    item.label.contains("sonno", ignoreCase = true) || item.label.contains("nanna", ignoreCase = true) -> "😴"
+                    item.label.contains("pannolino", ignoreCase = true) -> "🧷"
+                    item.label.contains("pappa", ignoreCase = true) -> "🥄"
                     item.label.contains("gioco", ignoreCase = true) || item.label.contains("play", ignoreCase = true) -> "🧸"
                     item.label.contains("bagnetto", ignoreCase = true) -> "🛁"
                     item.label.contains("merenda", ignoreCase = true) -> "🍪"
@@ -1058,7 +1077,9 @@ fun RoutineTimeline(
                 Card(
                     modifier = Modifier
                         .width(105.dp)
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 4.dp)
+                        .clickable { selected = item; editorOpen = true }
+                        .testTag("routine_edit_${item.id}"),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -1091,6 +1112,87 @@ fun RoutineTimeline(
             }
         }
     }
+}
+
+@Composable
+private fun ManualRoutineDialog(
+    initial: RoutineItem?,
+    onSave: suspend (RoutineItem?, String, String, String) -> Boolean,
+    onDelete: suspend (RoutineItem) -> Boolean,
+    onDismiss: () -> Unit
+) {
+    var time by rememberSaveable { mutableStateOf(initial?.time.orEmpty()) }
+    var label by rememberSaveable { mutableStateOf(initial?.label.orEmpty()) }
+    var type by rememberSaveable { mutableStateOf(initial?.type.orEmpty()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    var confirmingDelete by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val names = mapOf("FEED" to "Pappa", "SLEEP" to "Nanna", "DIAPER" to "Pannolino",
+        "SOLID" to "Pappe solide", "OTHER" to "Altro")
+
+    fun submit(operation: suspend () -> Boolean) {
+        if (busy) return
+        busy = true
+        error = false
+        scope.launch {
+            try {
+                if (operation()) onDismiss() else error = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = true
+            } finally { busy = false }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (confirmingDelete) "Eliminare questo orario?" else
+            if (initial == null) "Nuovo orario" else "Modifica orario") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (confirmingDelete) {
+                    Text("Viene rimosso solo questo orario dalla routine.")
+                } else {
+                    OutlinedTextField(time, { time = it.take(5) },
+                        label = { Text("Ora (HH:mm)") }, singleLine = true,
+                        enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("routine_time"))
+                    OutlinedTextField(label, { label = it.take(80) },
+                        label = { Text("Descrizione") }, singleLine = true,
+                        enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("routine_label"))
+                    Text("Tipo di attività")
+                    manualRoutineTypes.forEach { option ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = type == option, enabled = !busy,
+                                onClick = { type = option }, modifier = Modifier.testTag("routine_type_$option"))
+                            Text(names.getValue(option))
+                        }
+                    }
+                    if (initial != null) TextButton(enabled = !busy,
+                        onClick = { confirmingDelete = true }) { Text("Elimina orario") }
+                }
+                if (error) Text("Impossibile salvare la modifica. Chiudi e riapri la routine per riprovare.",
+                    color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && (confirmingDelete || validManualRoutine(time, label, type)),
+                modifier = Modifier.testTag("routine_commit"),
+                onClick = {
+                    if (confirmingDelete) initial?.let { item -> submit { onDelete(item) } }
+                    else submit { onSave(initial, time, label, type) }
+                }
+            ) { Text(if (confirmingDelete) "Conferma eliminazione" else "Salva") }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = {
+                if (confirmingDelete) confirmingDelete = false else onDismiss()
+            }) { Text("Annulla") }
+        }
+    )
 }
 
 @Composable
@@ -1579,7 +1681,9 @@ fun DashboardTab(
         item {
             RoutineTimeline(
                 routineItems = routineItems,
-                onOptimizeClick = { onNavigateToCopilot("ROUTINE") }
+                onOptimizeClick = { onNavigateToCopilot("ROUTINE") },
+                onSave = viewModel::saveManualRoutine,
+                onDelete = viewModel::deleteManualRoutine
             )
         }
 

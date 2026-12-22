@@ -49,6 +49,12 @@ class BabyRepository(private val babyDao: BabyDao) {
         babyDao.insertRoutineItems(items)
     }
 
+    suspend fun saveManualRoutine(expected: RoutineItem?, time: String, label: String, type: String): Boolean =
+        babyDao.saveManualRoutine(expected, time, label, type)
+
+    suspend fun deleteManualRoutine(expected: RoutineItem): Boolean =
+        babyDao.deleteManualRoutine(expected)
+
     suspend fun clearRoutine() {
         babyDao.clearRoutine()
     }

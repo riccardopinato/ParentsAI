@@ -8,7 +8,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertIsNotEnabled
 import com.example.data.LogEntry
+import com.example.data.RoutineItem
 import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,5 +99,68 @@ class DiaryHistoryUiTest {
             shown.value = false
         }
         composeTestRule.runOnIdle { assertFalse(departingDialog.isShowing) }
+    }
+    @Test
+    fun manualRoutineControlsSaveAndRequireExplicitDeleteConfirmation() {
+        val rows = mutableStateOf(emptyList<RoutineItem>())
+        var deleted = 0
+        var rejectEdit = false
+        var saves = 0
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                RoutineTimeline(rows.value, {}, { expected, time, label, type ->
+                    saves++
+                    if (rejectEdit) false else {
+                        assertEquals(rows.value.singleOrNull(), expected)
+                        rows.value = listOf(RoutineItem(id = 1, time = time, label = label, type = type))
+                        true
+                    }
+                }, { item -> deleted++; rows.value = rows.value - item; true })
+            }
+        }
+        composeTestRule.onNodeWithTag("routine_add").performClick()
+        composeTestRule.onNodeWithTag("routine_commit").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("routine_time").performTextInput("07:30")
+        composeTestRule.onNodeWithTag("routine_label").performTextInput("Pappa")
+        composeTestRule.onNodeWithTag("routine_type_FEED").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("routine_commit").performClick()
+        composeTestRule.onNodeWithTag("routine_edit_1").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("routine_time").performTextReplacement("08:30")
+        composeTestRule.onNodeWithTag("routine_label").performTextReplacement("poppata")
+        composeTestRule.onNodeWithTag("routine_type_SLEEP").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("routine_commit").performClick()
+        composeTestRule.runOnIdle {
+            assertEquals(RoutineItem(1, "08:30", "poppata", "SLEEP"), rows.value.single())
+            assertEquals(2, saves)
+        }
+        composeTestRule.onNodeWithText("😴").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("routine_edit_1").performClick()
+        composeTestRule.onNodeWithTag("routine_type_OTHER").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("routine_commit").performClick()
+        composeTestRule.onNodeWithText("✨").assertIsDisplayed()
+        composeTestRule.runOnIdle {
+            assertEquals("OTHER", rows.value.single().type)
+            assertEquals("poppata", rows.value.single().label)
+            assertEquals(3, saves)
+        }
+        composeTestRule.onNodeWithTag("routine_edit_1").performClick()
+        composeTestRule.onNodeWithTag("routine_time").performTextReplacement("09:00")
+        composeTestRule.runOnIdle { rejectEdit = true }
+        composeTestRule.onNodeWithTag("routine_commit").performClick()
+        composeTestRule.onNodeWithTag("routine_commit").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Impossibile salvare la modifica. Chiudi e riapri la routine per riprovare.").assertExists()
+        composeTestRule.runOnIdle { assertEquals("08:30", rows.value.single().time) }
+        composeTestRule.onNodeWithText("Annulla").performClick()
+        composeTestRule.onNodeWithTag("routine_edit_1").performClick()
+        composeTestRule.onNodeWithTag("routine_time").performTextReplacement("10:00")
+        composeTestRule.onNodeWithText("Annulla").performClick()
+        composeTestRule.runOnIdle { assertEquals(4, saves); assertEquals("08:30", rows.value.single().time) }
+        composeTestRule.onNodeWithTag("routine_edit_1").performClick()
+        composeTestRule.onNodeWithText("Elimina orario").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Annulla").performClick()
+        composeTestRule.runOnIdle { assertEquals(0, deleted) }
+        composeTestRule.onNodeWithText("Elimina orario").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("routine_commit").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, deleted); assertTrue(rows.value.isEmpty()) }
     }
 }

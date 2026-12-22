@@ -57,7 +57,7 @@ interface BabyDao {
     @Query("DELETE FROM log_entries")
     suspend fun clearAllLogs()
 
-    @Query("SELECT * FROM routine_items ORDER BY time ASC")
+    @Query("SELECT * FROM routine_items ORDER BY time ASC, id ASC")
     fun getRoutineFlow(): Flow<List<RoutineItem>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -65,6 +65,33 @@ interface BabyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRoutineItems(items: List<RoutineItem>)
+
+    @Query("SELECT * FROM routine_items WHERE id = :id")
+    suspend fun getRoutineItem(id: Long): RoutineItem?
+
+    @Update
+    suspend fun updateRoutineItem(item: RoutineItem): Int
+
+    @Query("DELETE FROM routine_items WHERE id = :id")
+    suspend fun deleteRoutineItem(id: Long): Int
+
+    /** Compare the exact displayed entry inside Room's write transaction. */
+    @Transaction
+    suspend fun saveManualRoutine(expected: RoutineItem?, time: String, label: String, type: String): Boolean {
+        require(validManualRoutine(time, label, type))
+        if (expected == null) {
+            insertRoutineItem(RoutineItem(time = time, label = label.trim(), type = type))
+            return true
+        }
+        if (getRoutineItem(expected.id) != expected) return false
+        return updateRoutineItem(expected.copy(time = time, label = label.trim(), type = type)) == 1
+    }
+
+    @Transaction
+    suspend fun deleteManualRoutine(expected: RoutineItem): Boolean {
+        if (getRoutineItem(expected.id) != expected) return false
+        return deleteRoutineItem(expected.id) == 1
+    }
 
     @Query("DELETE FROM routine_items")
     suspend fun clearRoutine()
@@ -120,6 +147,12 @@ interface BabyDao {
     @Query("SELECT * FROM log_entries ORDER BY timestamp DESC")
     suspend fun getAllLogs(): List<LogEntry>
 
-    @Query("SELECT * FROM routine_items ORDER BY time ASC")
+    @Query("SELECT * FROM routine_items ORDER BY time ASC, id ASC")
     suspend fun getAllRoutineItems(): List<RoutineItem>
 }
+
+internal val manualRoutineTypes = listOf("FEED", "SLEEP", "DIAPER", "SOLID", "OTHER")
+
+internal fun validManualRoutine(time: String, label: String, type: String): Boolean =
+    Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]").matches(time) &&
+        label.trim().length in 1..80 && type in manualRoutineTypes
