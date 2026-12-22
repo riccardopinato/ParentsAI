@@ -171,6 +171,12 @@ class BabyViewModel internal constructor(
         }
     }
 
+    suspend fun saveManualRoutine(expected: RoutineItem?, time: String, label: String, type: String): Boolean =
+        repository.saveManualRoutine(expected, time, label, type)
+
+    suspend fun deleteManualRoutine(expected: RoutineItem): Boolean =
+        repository.deleteManualRoutine(expected)
+
     fun resetAiState() {
         _aiState.value = AiUiState.Idle
     }

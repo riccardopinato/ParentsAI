@@ -14,6 +14,8 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -191,6 +193,93 @@ class DiaryPersistenceTest {
             database.close()
             application.deleteDatabase(name)
         }
+    }
+
+    @Test
+    fun manualRoutinePersistsAndRejectsStaleEditsWithoutChangingOtherEntries() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "routine-test-${UUID.randomUUID()}"
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    assertTrue(dao.saveManualRoutine(null, "07:30", "Pappa", "FEED"))
+                    assertTrue(dao.saveManualRoutine(null, "12:15", "Nanna", "SLEEP"))
+                    assertTrue(dao.saveManualRoutine(null, "12:15", "Cambio", "DIAPER"))
+                    assertEquals(listOf("Pappa", "Nanna", "Cambio"), dao.getAllRoutineItems().map { it.label })
+                    val first = dao.getAllRoutineItems().first()
+                    assertTrue(first.id > 0)
+                    assertTrue(dao.saveManualRoutine(first, "08:00", "Pappa", "FEED"))
+                    assertEquals(false, dao.saveManualRoutine(first, "09:00", "Stale", "OTHER"))
+                    assertEquals(false, dao.deleteManualRoutine(first))
+                    assertEquals(listOf("08:00", "12:15", "12:15"), dao.getAllRoutineItems().map { it.time })
+                }
+            }
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    val rows = dao.getAllRoutineItems()
+                    assertEquals(listOf("08:00", "12:15", "12:15"), rows.map { it.time })
+                    assertTrue(dao.deleteManualRoutine(rows.first()))
+                    assertEquals(false, dao.deleteManualRoutine(rows.first()))
+                    assertEquals(rows.drop(1), dao.getAllRoutineItems())
+                    assertTrue(dao.getAllLogs().isEmpty())
+                }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
+    fun concurrentRoutineWritersWithSameExpectedRowAllowOnlyOneEdit() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "routine-concurrent-${UUID.randomUUID()}"
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    assertTrue(dao.saveManualRoutine(null, "07:30", "Pappa", "FEED"))
+                    val before = dao.getAllRoutineItems().single()
+                    val edits = listOf(
+                        async(Dispatchers.IO) { dao.saveManualRoutine(before, "08:00", "Primo", "SLEEP") },
+                        async(Dispatchers.IO) { dao.saveManualRoutine(before, "09:00", "Secondo", "OTHER") }
+                    ).awaitAll()
+                    assertEquals(1, edits.count { it })
+                    val after = dao.getAllRoutineItems().single()
+                    assertEquals(before.id, after.id)
+                    assertTrue(after == before.copy(time = "08:00", label = "Primo", type = "SLEEP") ||
+                        after == before.copy(time = "09:00", label = "Secondo", type = "OTHER"))
+                }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
+    fun manualRoutineRejectsInvalidTimesLabelsAndTypes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "routine-invalid-${UUID.randomUUID()}"
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    for ((time, label, type) in listOf(
+                        Triple("24:00", "Pappa", "FEED"),
+                        Triple("7:00", "Pappa", "FEED"),
+                        Triple("08:60", "Pappa", "FEED"),
+                        Triple("08:00", " ", "FEED"),
+                        Triple("08:00", "a".repeat(81), "FEED"),
+                        Triple("08:00", "Pappa", "INVALID")
+                    )) {
+                        try {
+                            dao.saveManualRoutine(null, time, label, type)
+                            throw AssertionError("Invalid manual routine accepted")
+                        } catch (_: IllegalArgumentException) { }
+                    }
+                    assertTrue(dao.getAllRoutineItems().isEmpty())
+                    assertTrue(dao.saveManualRoutine(null, "00:00", "  Nanna  ", "SLEEP"))
+                    assertEquals("Nanna", dao.getAllRoutineItems().single().label)
+                }
+            }
+        } finally { context.deleteDatabase(name) }
     }
 
     private fun otherTimer(id: Long): LogEntry =
