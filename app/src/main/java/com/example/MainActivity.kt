@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2177,6 +2178,53 @@ fun RegistroTab(
     onClearAll: () -> Unit
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var selectedType by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedDay by rememberSaveable { mutableStateOf<Int?>(null) }
+    val context = LocalContext.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val zone = TimeZone.getDefault()
+    val hasFilters = selectedType != null || selectedDay != null
+    val visibleLogs = filterDiaryEntries(logs, selectedType, selectedDay, zone)
+    val selectedDayLabel = selectedDay?.let { day ->
+        String.format(locale, "%02d/%02d/%04d", day % 100, day / 100 % 100, day / 10000)
+    } ?: "Tutte le date"
+
+    LaunchedEffect(hasFilters) {
+        if (hasFilters) showClearConfirm = false
+    }
+    if (showDatePicker) {
+        // The native dialog belongs to this composition. Leaving the register or
+        // replacing its context dismisses it without applying a pending date.
+        DisposableEffect(context, zone.id, locale) {
+            var active = true
+            val initial = GregorianCalendar(zone, locale)
+            selectedDay?.let { day ->
+                initial.set(day / 10000, day / 100 % 100 - 1, day % 100)
+            }
+            val dialog = android.app.DatePickerDialog(
+                context,
+                { _, year, month, day ->
+                    if (active && showDatePicker) {
+                        selectedDay = year * 10000 + (month + 1) * 100 + day
+                        showDatePicker = false
+                    }
+                },
+                initial.get(Calendar.YEAR),
+                initial.get(Calendar.MONTH),
+                initial.get(Calendar.DAY_OF_MONTH)
+            )
+            dialog.setOnDismissListener {
+                if (active) showDatePicker = false
+            }
+            dialog.show()
+            onDispose {
+                active = false
+                dialog.setOnDismissListener(null)
+                dialog.dismiss()
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -2195,7 +2243,7 @@ fun RegistroTab(
                 color = MaterialTheme.colorScheme.onBackground
             )
 
-            if (logs.isNotEmpty()) {
+            if (logs.isNotEmpty() && !hasFilters) {
                 TextButton(
                     onClick = { showClearConfirm = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
@@ -2209,7 +2257,53 @@ fun RegistroTab(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (logs.isEmpty()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = selectedType == null,
+                onClick = { selectedType = null },
+                label = { Text("Tutti") },
+                modifier = Modifier.testTag("history_type_ALL")
+            )
+            listOf("FEED", "SLEEP", "DIAPER", "SOLID").forEach { type ->
+                FilterChip(
+                    selected = selectedType == type,
+                    onClick = { selectedType = if (selectedType == type) null else type },
+                    label = { Text(diaryEntryLabel(type)) },
+                    modifier = Modifier.testTag("history_type_$type")
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                modifier = Modifier.testTag("history_date_picker")
+            ) {
+                Icon(Icons.Default.DateRange, contentDescription = "Scegli data")
+                Spacer(Modifier.width(6.dp))
+                Text(selectedDayLabel)
+            }
+            if (hasFilters) {
+                TextButton(
+                    onClick = { selectedDay = null; selectedType = null },
+                    modifier = Modifier.testTag("history_reset_filters")
+                ) { Text("Azzera filtri") }
+            }
+        }
+        Text(
+            text = "${visibleLogs.size} di ${logs.size} eventi",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+
+        if (visibleLogs.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2228,14 +2322,15 @@ fun RegistroTab(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        "Nessun evento registrato",
+                        if (hasFilters) "Nessun evento per questi filtri" else "Nessun evento registrato",
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "I log giornalieri di sonno, alimentazione e pannolini compariranno qui in ordine cronologico.",
+                        if (hasFilters) "Cambia o azzera i filtri per vedere gli altri eventi." else
+                            "I log giornalieri di sonno, alimentazione e pannolini compariranno qui in ordine cronologico.",
                         textAlign = TextAlign.Center,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -2249,18 +2344,20 @@ fun RegistroTab(
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(logs) { log ->
+                items(visibleLogs, key = { it.id }) { log ->
                     LogItemRow(
                         log = log,
                         onClick = { onLogClick(log) },
-                        onDelete = { onDeleteLog(log.id) }
+                        onDelete = { onDeleteLog(log.id) },
+                        zone = zone,
+                        locale = locale
                     )
                 }
             }
         }
     }
 
-    if (showClearConfirm) {
+    if (showClearConfirm && !hasFilters) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("Sei sicuro?") },
@@ -2268,7 +2365,7 @@ fun RegistroTab(
             confirmButton = {
                 Button(
                     onClick = {
-                        onClearAll()
+                        if (selectedDay == null && selectedType == null) onClearAll()
                         showClearConfirm = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -2289,10 +2386,16 @@ fun RegistroTab(
 fun LogItemRow(
     log: LogEntry,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    zone: TimeZone = TimeZone.getDefault(),
+    locale: Locale = Locale.getDefault()
 ) {
-    val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateSeparatorFormatter = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
+    val formatter = remember(zone.id, locale) {
+        SimpleDateFormat("HH:mm", locale).apply { calendar = GregorianCalendar(zone, locale) }
+    }
+    val dateSeparatorFormatter = remember(zone.id, locale) {
+        SimpleDateFormat("dd MMM", locale).apply { calendar = GregorianCalendar(zone, locale) }
+    }
     val timeStr = formatter.format(Date(log.timestamp))
     val dateStr = dateSeparatorFormatter.format(Date(log.timestamp))
 
@@ -2316,23 +2419,17 @@ fun LogItemRow(
             val icon = when (log.type) {
                 "FEED" -> Icons.Default.LocalHospital
                 "SLEEP" -> Icons.Default.Bedtime
-                else -> Icons.Default.Opacity
+                "DIAPER" -> Icons.Default.Opacity
+                "SOLID" -> Icons.Default.Restaurant
+                else -> Icons.Default.ListAlt
             }
             val tint = when (log.type) {
                 "FEED" -> MaterialTheme.colorScheme.primary
                 "SLEEP" -> MaterialTheme.colorScheme.secondary
                 else -> MaterialTheme.colorScheme.tertiary
             }
-            val label = when (log.type) {
-                "FEED" -> "Pappa"
-                "SLEEP" -> "Nanna"
-                else -> "Pannolino"
-            }
-            val desc = when (log.type) {
-                "FEED" -> "${log.quantityMl} ml"
-                "SLEEP" -> "${log.durationMins} min"
-                else -> if (log.diaperStatus.isNotEmpty()) formatDiaperStatus(log.diaperStatus) else "Cambio"
-            }
+            val label = diaryEntryLabel(log.type)
+            val desc = diaryEntryDescription(log)
 
             Box(
                 modifier = Modifier
@@ -4156,33 +4253,23 @@ fun LogDetailsDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = when (log.type) {
-                    "FEED" -> "Dettaglio Pappa 🍼"
-                    "SLEEP" -> "Dettaglio Nanna 💤"
-                    else -> "Dettaglio Pannolino 👶"
-                }
+                text = "Dettaglio ${diaryEntryLabel(log.type)}"
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val dateStr = remember(log.timestamp) {
-                    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(log.timestamp))
+                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                val zone = TimeZone.getDefault()
+                val dateStr = remember(log.timestamp, zone.id, locale) {
+                    SimpleDateFormat("dd MMM yyyy, HH:mm", locale)
+                        .apply { calendar = GregorianCalendar(zone, locale) }
+                        .format(Date(log.timestamp))
                 }
                 Text("Registrato: $dateStr", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                when (log.type) {
-                    "FEED" -> {
-                        Text("Quantità: ${log.quantityMl} ml", fontWeight = FontWeight.Bold)
-                    }
-                    "SLEEP" -> {
-                        Text("Durata: ${log.durationMins} minuti", fontWeight = FontWeight.Bold)
-                    }
-                    "DIAPER" -> {
-                        Text("Stato: ${formatDiaperStatus(log.diaperStatus)}", fontWeight = FontWeight.Bold)
-                        if (log.diaperColor.isNotEmpty()) {
-                            Text("Colore feci: ${log.diaperColor}")
-                        }
-                    }
+                Text(diaryEntryDescription(log), fontWeight = FontWeight.Bold)
+                if (log.type == "DIAPER" && log.diaperColor.isNotEmpty()) {
+                    Text("Colore feci: ${log.diaperColor}")
                 }
 
                 if (log.diaperNotes.isNotEmpty()) {
@@ -4192,10 +4279,10 @@ fun LogDetailsDialog(
 
                 if (log.isAiAnalyzed) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    Text("Analisi Medica AI:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Analisi AI archiviata (non diagnostica):", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(log.aiAnalysisText, fontSize = 13.sp, lineHeight = 18.sp)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Confidenza dell'analisi: ${log.aiConfidence.uppercase()}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Confidenza dichiarata nell'archivio: ${log.aiConfidence.uppercase()}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
@@ -4249,12 +4336,3 @@ private fun formatFeedingType(type: String): String {
     }
 }
 
-private fun formatDiaperStatus(status: String): String {
-    return when (status) {
-        "DRY" -> "Solo cambio asciutto"
-        "WET" -> "Pipì"
-        "DIRTY" -> "Feci"
-        "BOTH" -> "Pipì + Feci"
-        else -> "Cambio"
-    }
-}
