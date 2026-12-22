@@ -2341,7 +2341,8 @@ fun RegistroTab(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .weight(1f),
+                    .weight(1f)
+                    .testTag("history_list"),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(visibleLogs, key = { it.id }) { log ->
@@ -2447,7 +2448,8 @@ fun LogItemRow(
                     Text(
                         text = label,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        modifier = Modifier.testTag("history_row_type_${log.type}")
                     )
                     if (log.isAiAnalyzed) {
                         Spacer(modifier = Modifier.width(6.dp))

@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -117,11 +118,19 @@ class OfflineDiaryTest {
 
     private fun verifyDiary() {
         compose.onNodeWithTag("nav_registro").performClick()
-        for (label in listOf("Pappa", "Nanna", "Pannolino")) {
-            compose.waitUntil(timeoutMillis = 10_000) {
-                compose.onAllNodesWithText(label).fetchSemanticsNodes().size == 1
-            }
-            compose.onNodeWithText(label).assertIsDisplayed()
+        // Wait for all three persisted records rather than matching the filter
+        // chip labels, which are present even without records.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("3 di 3 eventi").fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText("3 di 3 eventi").assertIsDisplayed()
+        for ((type, label) in listOf("FEED" to "Pappa", "SLEEP" to "Nanna", "DIAPER" to "Pannolino")) {
+            val rowTag = "history_row_type_$type"
+            compose.onNodeWithTag("history_list", useUnmergedTree = true)
+                .performScrollToNode(hasTestTag(rowTag))
+            compose.onNodeWithTag(rowTag, useUnmergedTree = true)
+                .assertTextEquals(label)
+                .assertIsDisplayed()
         }
     }
 }
