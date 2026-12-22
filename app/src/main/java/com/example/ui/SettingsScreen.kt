@@ -37,6 +37,7 @@ import com.example.service.BackupPreviewException
 import com.example.service.BackupPreviewProblem
 import com.example.service.BackupService
 import com.example.service.LegacyBackupSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -381,6 +382,8 @@ fun SettingsScreen(
                                                 BackupService.createBackup(context, babyDao, babyName, true)
                                             }
                                             BackupService.shareBackup(context, file)
+                                        } catch (e: CancellationException) {
+                                            throw e
                                         } catch (e: Exception) {
                                             Toast.makeText(context, "Errore backup: ${e.message}", Toast.LENGTH_LONG).show()
                                         } finally {
@@ -406,6 +409,8 @@ fun SettingsScreen(
                                                 BackupService.createBackup(context, babyDao, babyName, false)
                                             }
                                             BackupService.shareBackup(context, file)
+                                        } catch (e: CancellationException) {
+                                            throw e
                                         } catch (e: Exception) {
                                             Toast.makeText(context, "Errore backup: ${e.message}", Toast.LENGTH_LONG).show()
                                         } finally {
@@ -539,8 +544,11 @@ fun SettingsScreen(
                                 Text(stringResource(
                                     R.string.backup_preview_photos, preview.photosIndexed, preview.photoFilesPresent
                                 ))
-                                if (preview.full && preview.photosIndexed != preview.photoFilesPresent) {
-                                    Text(stringResource(R.string.backup_preview_photo_warning))
+                                if (preview.bundledWithoutFile > 0) {
+                                    Text(stringResource(R.string.backup_preview_bundled_photos, preview.bundledWithoutFile))
+                                }
+                                if (preview.full && preview.missingPhotoFiles > 0) {
+                                    Text(stringResource(R.string.backup_preview_photo_warning, preview.missingPhotoFiles))
                                 }
                                 Text(stringResource(R.string.backup_preview_legacy_notice))
                             } else if (problem != null) {

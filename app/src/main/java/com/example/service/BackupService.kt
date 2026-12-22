@@ -3,31 +3,28 @@ package com.example.service
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import androidx.core.content.FileProvider
 import com.example.data.BabyDao
-import com.example.data.BabyProfile
-import com.example.data.LogEntry
-import com.example.data.Milestone
-import com.example.data.GrowthRecord
-import com.example.data.PhotoEntry
-import com.example.data.RoutineItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.InputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+
+// Exact built-in resource keys used by getPhotoPainterOrPath; never user-photo substitutes.
+internal val bundledPhotoKeys = setOf("baby_smiling", "baby_sleeping", "baby_playing")
 
 object BackupService {
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.getDefault())
+    private val photoKey = Regex("[a-zA-Z0-9_-]{1,160}")
 
     fun getPhotosFolderSize(context: Context): String {
         return try {
@@ -56,170 +53,208 @@ object BackupService {
         includePhotos: Boolean
     ): File {
         val now = Date()
-        val timestamp = dateFormat.format(now)
+        val timestamp = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.ROOT).format(now)
         val backupPrefix = if (includePhotos) "GenitoriAI_Backup" else "GenitoriAI_Light"
-        val zipFileName = "${backupPrefix}_${babyName}_$timestamp.zip"
-
         val backupDir = File(context.cacheDir, "genitoriai_backups")
-        if (!backupDir.exists()) backupDir.mkdirs()
-
-        val zipFile = File(backupDir, zipFileName)
-        ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
-            // 1. Fetch data
-            val profile = babyDao.getBabyProfile()
-            val logs = babyDao.getAllLogs()
-            val routines = babyDao.getAllRoutineItems()
-            val milestones = babyDao.getAllMilestones()
-            val growthRecords = babyDao.getAllGrowthRecords()
-            val photos = babyDao.getAllPhotoEntries()
-
-            // 2. manifest.json
-            val manifest = JSONObject().apply {
-                put("app", "GenitoriAI")
-                put("babyName", babyName)
-                put("exportDate", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(now))
-                put("type", if (includePhotos) "full" else "light")
-                put("version", "1.0.0")
-                put("totalLogs", logs.size)
-                put("totalRoutines", routines.size)
-                put("totalMilestones", milestones.size)
-                put("totalGrowthRecords", growthRecords.size)
-                put("totalPhotos", photos.size)
-            }
-            addTextToZip(zos, "manifest.json", manifest.toString(2))
-
-            // 3. profile.json
-            if (profile != null) {
-                val profileObj = JSONObject().apply {
-                    put("id", profile.id)
-                    put("name", profile.name)
-                    put("birthDateTimestamp", profile.birthDateTimestamp)
-                    put("feedingType", profile.feedingType)
+        if (!backupDir.isDirectory && !backupDir.mkdirs() && !backupDir.isDirectory) {
+            throw IOException("Cartella backup non disponibile.")
+        }
+        // Never put profile names in paths or reuse a previous export at the same second.
+        val snapshot = babyDao.readBackupSnapshot()
+        val profile = snapshot.profile
+        val logs = snapshot.logs
+        val routines = snapshot.routines
+        val milestones = snapshot.milestones
+        val growthRecords = snapshot.growthRecords
+        val photos = snapshot.photos
+        val exportedBabyName = profile?.name ?: babyName
+        if (photos.any { !photoKey.matches(it.localPath) }) {
+            throw IOException("Indice delle foto non valido.")
+        }
+        val photosDir = File(context.filesDir, "photos").canonicalFile
+        val uniquePhotoKeys = photos.map { it.localPath }.distinct()
+        val bundledWithoutFile = if (includePhotos) {
+            uniquePhotoKeys.filter { it in bundledPhotoKeys && !File(photosDir, "$it.jpg").exists() }.toSet()
+        } else {
+            emptySet()
+        }
+        val coroutine = currentCoroutineContext()
+        coroutine.ensureActive()
+        val staging = File.createTempFile("${backupPrefix}_${timestamp}_", ".part", backupDir)
+        val zipFile = File(backupDir, staging.name.removeSuffix(".part") + ".zip")
+        try {
+            ZipOutputStream(FileOutputStream(staging)).use { zos ->
+                // 2. manifest.json
+                val manifest = JSONObject().apply {
+                    put("app", "GenitoriAI")
+                    put("babyName", exportedBabyName)
+                    put("exportDate", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(now))
+                    put("type", if (includePhotos) "full" else "light")
+                    put("version", "1.0.0")
+                    put("totalLogs", logs.size)
+                    put("totalRoutines", routines.size)
+                    put("totalMilestones", milestones.size)
+                    put("totalGrowthRecords", growthRecords.size)
+                    put("totalPhotos", photos.size)
+                    put("bundledPhotoKeysWithoutFile", JSONArray().apply {
+                        bundledWithoutFile.sorted().forEach { put(it) }
+                    })
                 }
-                addTextToZip(zos, "data/profile.json", profileObj.toString(2))
-            }
+                addTextToZip(zos, "manifest.json", manifest.toString(2))
 
-            // 4. logs.json
-            val logsArr = JSONArray()
-            logs.forEach { log ->
-                val obj = JSONObject().apply {
-                    put("id", log.id)
-                    put("type", log.type)
-                    put("timestamp", log.timestamp)
-                    put("quantityMl", log.quantityMl)
-                    put("durationMins", log.durationMins)
-                    put("diaperStatus", log.diaperStatus)
-                    put("diaperColor", log.diaperColor)
-                    put("diaperNotes", log.diaperNotes)
-                    put("aiAnalysisText", log.aiAnalysisText)
-                    put("aiConfidence", log.aiConfidence)
-                    put("isAiAnalyzed", log.isAiAnalyzed)
+                // 3. profile.json
+                if (profile != null) {
+                    val profileObj = JSONObject().apply {
+                        put("id", profile.id)
+                        put("name", profile.name)
+                        put("birthDateTimestamp", profile.birthDateTimestamp)
+                        put("feedingType", profile.feedingType)
+                        put("isMale", profile.isMale)
+                    }
+                    addTextToZip(zos, "data/profile.json", profileObj.toString(2))
                 }
-                logsArr.put(obj)
-            }
-            addTextToZip(zos, "data/logs.json", logsArr.toString(2))
 
-            // 5. routines.json
-            val routinesArr = JSONArray()
-            routines.forEach { r ->
-                val obj = JSONObject().apply {
-                    put("id", r.id)
-                    put("time", r.time)
-                    put("label", r.label)
-                    put("type", r.type)
+                // 4. logs.json
+                val logsArr = JSONArray()
+                logs.forEach { log ->
+                        coroutine.ensureActive()
+                    val obj = JSONObject().apply {
+                        put("id", log.id)
+                        put("type", log.type)
+                        put("timestamp", log.timestamp)
+                        put("quantityMl", log.quantityMl)
+                        put("durationMins", log.durationMins)
+                        put("diaperStatus", log.diaperStatus)
+                        put("diaperColor", log.diaperColor)
+                        put("diaperNotes", log.diaperNotes)
+                        put("aiAnalysisText", log.aiAnalysisText)
+                        put("aiConfidence", log.aiConfidence)
+                        put("isAiAnalyzed", log.isAiAnalyzed)
+                        put("feedType", log.feedType)
+                        put("pappaType", log.pappaType)
+                        put("sleepEndTime", log.sleepEndTime ?: JSONObject.NULL)
+                        put("isSleepActive", log.isSleepActive)
+                    }
+                    logsArr.put(obj)
                 }
-                routinesArr.put(obj)
-            }
-            addTextToZip(zos, "data/routines.json", routinesArr.toString(2))
+                addTextToZip(zos, "data/logs.json", logsArr.toString(2))
 
-            // 6. milestones.json
-            val milestonesArr = JSONArray()
-            milestones.forEach { m ->
-                val obj = JSONObject().apply {
-                    put("id", m.id)
-                    put("title", m.title)
-                    put("description", m.description ?: JSONObject.NULL)
-                    put("timestamp", m.timestamp)
-                    put("category", m.category)
-                    put("photoPaths", m.photoPaths)
-                    put("weightKg", m.weightKg ?: JSONObject.NULL)
-                    put("heightCm", m.heightCm ?: JSONObject.NULL)
-                    put("isAiSuggested", m.isAiSuggested)
+                // 5. routines.json
+                val routinesArr = JSONArray()
+                routines.forEach { r ->
+                        coroutine.ensureActive()
+                    val obj = JSONObject().apply {
+                        put("id", r.id)
+                        put("time", r.time)
+                        put("label", r.label)
+                        put("type", r.type)
+                    }
+                    routinesArr.put(obj)
                 }
-                milestonesArr.put(obj)
-            }
-            addTextToZip(zos, "data/milestones.json", milestonesArr.toString(2))
+                addTextToZip(zos, "data/routines.json", routinesArr.toString(2))
 
-            // 7. growth_records.json
-            val growthArr = JSONArray()
-            growthRecords.forEach { g ->
-                val obj = JSONObject().apply {
-                    put("id", g.id)
-                    put("timestamp", g.timestamp)
-                    put("weightKg", g.weightKg)
-                    put("heightCm", g.heightCm)
-                    put("headCircumferenceCm", g.headCircumferenceCm)
-                    put("note", g.note ?: JSONObject.NULL)
+                // 6. milestones.json
+                val milestonesArr = JSONArray()
+                milestones.forEach { m ->
+                        coroutine.ensureActive()
+                    val obj = JSONObject().apply {
+                        put("id", m.id)
+                        put("title", m.title)
+                        put("description", m.description ?: JSONObject.NULL)
+                        put("timestamp", m.timestamp)
+                        put("category", m.category)
+                        put("photoPaths", m.photoPaths)
+                        put("weightKg", m.weightKg ?: JSONObject.NULL)
+                        put("heightCm", m.heightCm ?: JSONObject.NULL)
+                        put("isAiSuggested", m.isAiSuggested)
+                    }
+                    milestonesArr.put(obj)
                 }
-                growthArr.put(obj)
-            }
-            addTextToZip(zos, "data/growth_records.json", growthArr.toString(2))
+                addTextToZip(zos, "data/milestones.json", milestonesArr.toString(2))
 
-            // 8. photos_index.json
-            val photosArr = JSONArray()
-            photos.forEach { p ->
-                val obj = JSONObject().apply {
-                    put("id", p.id)
-                    put("localPath", p.localPath)
-                    put("timestamp", p.timestamp)
-                    put("caption", p.caption ?: JSONObject.NULL)
-                    put("milestoneId", p.milestoneId ?: JSONObject.NULL)
-                    put("tag", p.tag)
+                // 7. growth_records.json
+                val growthArr = JSONArray()
+                growthRecords.forEach { g ->
+                        coroutine.ensureActive()
+                    val obj = JSONObject().apply {
+                        put("id", g.id)
+                        put("timestamp", g.timestamp)
+                        put("weightKg", g.weightKg)
+                        put("heightCm", g.heightCm)
+                        put("headCircumferenceCm", g.headCircumferenceCm)
+                        put("note", g.note ?: JSONObject.NULL)
+                    }
+                    growthArr.put(obj)
                 }
-                photosArr.put(obj)
-            }
-            addTextToZip(zos, "data/photos_index.json", photosArr.toString(2))
+                addTextToZip(zos, "data/growth_records.json", growthArr.toString(2))
 
-            // 9. Raw Photos
-            if (includePhotos) {
-                val photosDir = File(context.filesDir, "photos")
-                if (photosDir.exists()) {
-                    photos.forEach { p ->
-                        val localPath = p.localPath
+                // 8. photos_index.json
+                val photosArr = JSONArray()
+                photos.forEach { p ->
+                        coroutine.ensureActive()
+                    val obj = JSONObject().apply {
+                        put("id", p.id)
+                        put("localPath", p.localPath)
+                        put("timestamp", p.timestamp)
+                        put("caption", p.caption ?: JSONObject.NULL)
+                        put("milestoneId", p.milestoneId ?: JSONObject.NULL)
+                        put("tag", p.tag)
+                    }
+                    photosArr.put(obj)
+                }
+                addTextToZip(zos, "data/photos_index.json", photosArr.toString(2))
+
+                // 9. Raw Photos. Full exports must not silently omit indexed files.
+                if (includePhotos) {
+                    uniquePhotoKeys.filterNot { it in bundledWithoutFile }.forEach { localPath ->
+                        coroutine.ensureActive()
                         val photoFile = File(photosDir, "$localPath.jpg")
-                        if (photoFile.exists()) {
-                            addFileToZip(zos, "photos/$localPath.jpg", photoFile)
+                        if (photoFile.canonicalFile.parentFile != photosDir ||
+                            !photoFile.isFile || photoFile.length() == 0L
+                        ) {
+                            throw IOException("Una foto è mancante o illeggibile. Puoi esportare i soli dati di testo.")
                         }
+                        addFileToZip(zos, "photos/$localPath.jpg", photoFile) { coroutine.ensureActive() }
                     }
                 }
+
+                // 10. LEGGIMI.txt
+                val readme = """
+                    ===========================================
+                    🍼  GenitoriAI — Backup Android
+                    ===========================================
+
+                    Nome bambino: $exportedBabyName
+                    Data esportazione: ${SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALIAN).format(now)}
+
+                    Contenuto dell'archivio:
+                      - manifest.json           -> Metadati del backup
+                      - data/profile.json       -> Profilo bambino
+                      - data/logs.json          -> Registri attività pappe, nanne e cambi
+                      - data/routines.json      -> Routine programmate
+                      - data/milestones.json    -> Ricordi e pietre miliari
+                      - data/growth_records.json -> Storico misure di crescita
+                      - data/photos_index.json  -> Indice delle foto
+                      - photos/                 -> Foto originali (se incluse)
+
+                    I riferimenti alle immagini dimostrative integrate nell’app sono conservati nell’indice.
+                    Se non esiste un file locale, i relativi nomi compaiono in bundledPhotoKeysWithoutFile:
+                    non sono fotografie personali e non sono creati file sostitutivi.
+                    Il controllo dello ZIP nell’app è disponibile entro i limiti di dimensione e numero di file.
+                    Il ripristino non è ancora disponibile.
+                    Generato con amore da GenitoriAI ✨
+                """.trimIndent()
+                addTextToZip(zos, "LEGGIMI.txt", readme)
             }
-
-            // 10. LEGGIMI.txt
-            val readme = """
-                ===========================================
-                🍼  GenitoriAI — Backup Android
-                ===========================================
-
-                Nome bambino: $babyName
-                Data esportazione: ${SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ITALIAN).format(now)}
-
-                Contenuto dell'archivio:
-                  - manifest.json           -> Metadati del backup
-                  - data/profile.json       -> Profilo bambino
-                  - data/logs.json          -> Registri attività pappe, nanne e cambi
-                  - data/routines.json      -> Routine programmate
-                  - data/milestones.json    -> Ricordi e pietre miliari
-                  - data/growth_records.json -> Storico misure di crescita
-                  - data/photos_index.json  -> Indice delle foto
-                  - photos/                 -> Foto originali (se incluse)
-
-                Per ripristinare questo backup, seleziona lo ZIP all'interno dell'app GenitoriAI.
-                Generato con amore da GenitoriAI ✨
-            """.trimIndent()
-            addTextToZip(zos, "LEGGIMI.txt", readme)
+            coroutine.ensureActive()
+            // Local cache file only; a closed ZIP becomes visible in the completed list.
+            if (zipFile.exists() || !staging.renameTo(zipFile)) {
+                throw IOException("Impossibile completare il backup.")
+            }
+            return zipFile
+        } finally {
+            staging.delete()
         }
-
-        return zipFile
     }
 
     fun shareBackup(context: Context, zipFile: File) {
@@ -289,15 +324,30 @@ object BackupService {
         zos.closeEntry()
     }
 
-    private fun addFileToZip(zos: ZipOutputStream, entryPath: String, file: File) {
+    private fun addFileToZip(
+        zos: ZipOutputStream,
+        entryPath: String,
+        file: File,
+        checkActive: () -> Unit,
+    ) {
+        val expectedBytes = file.length()
+        var copiedBytes = 0L
         zos.putNextEntry(ZipEntry(entryPath))
         FileInputStream(file).use { fis ->
-            fis.copyTo(zos)
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                checkActive()
+                val count = fis.read(buffer)
+                if (count == -1) break
+                if (count == 0) throw IOException("Lettura foto incompleta.")
+                copiedBytes += count
+                if (copiedBytes > expectedBytes) throw IOException("Foto modificata durante il backup.")
+                zos.write(buffer, 0, count)
+            }
+        }
+        if (copiedBytes == 0L || copiedBytes != expectedBytes || file.length() != expectedBytes) {
+            throw IOException("Foto modificata durante il backup.")
         }
         zos.closeEntry()
-    }
-
-    private fun InputStream.readAllBytes(): ByteArray {
-        return this.readBytes()
     }
 }
