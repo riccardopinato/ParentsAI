@@ -1537,7 +1537,6 @@ fun DashboardTab(
         // 9. PDF Weekly Report Generation Card
         item {
             WeeklyReportCard(
-                profile = profile,
                 logs = logs,
                 milestones = milestones,
                 growthRecords = growthRecords,
@@ -1555,7 +1554,7 @@ fun DashboardTab(
                         }
                         context.startActivity(Intent.createChooser(shareIntent, "Condividi Report Settimanale PDF"))
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        
                         Toast.makeText(context, "Impossibile condividere il file PDF", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -1789,14 +1788,12 @@ fun PhotoBookPreviewCard(
 
 @Composable
 fun WeeklyReportCard(
-    profile: BabyProfile?,
     logs: List<LogEntry>,
     milestones: List<Milestone>,
     growthRecords: List<GrowthRecord>,
     onShareReport: (File) -> Unit
 ) {
     val context = LocalContext.current
-    val babyName = profile?.name ?: "Noah"
 
     Card(
         modifier = Modifier
@@ -1820,31 +1817,13 @@ fun WeeklyReportCard(
                     Text("Report Settimanale PDF", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("Esporta report settimanale PDF con grafici, routine e traguardi.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
+                Text("Ultimi 7 giorni di calendario, incluso oggi. Il PDF contiene conteggi, misure e traguardi registrati, senza nome, note o foto. Dopo la generazione scegli tu il destinatario.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Button(
                 onClick = {
-                    val now = System.currentTimeMillis()
-                    val weekStart = now - 7L * 24L * 60L * 60L * 1000L
-                    val weekLogs = logs.filter { it.timestamp in weekStart..now }
-                    val feeds = weekLogs.count { it.type == "FEED" }
-                    val sleepMins = weekLogs.filter { it.type == "SLEEP" }.sumOf { it.durationMins }
-                    val diapers = weekLogs.count { it.type == "DIAPER" }
-                    val latestW = growthRecords.lastOrNull()?.weightKg
-                    val latestH = growthRecords.lastOrNull()?.heightCm
-
-                    val file = com.example.ui.WeeklyReportService.generatePdfReport(
-                        context = context,
-                        babyName = babyName,
-                        feedsCount = feeds,
-                        sleepHours = sleepMins / 60.0,
-                        diapersCount = diapers,
-                        weight = latestW,
-                        height = latestH,
-                        milestonesCount = milestones.size,
-                        aiMessage = "Nessuna analisi AI effettuata per questo report."
-                    )
+                    val report = diaryWeekReport(logs, growthRecords, milestones, System.currentTimeMillis())
+                    val file = com.example.ui.WeeklyReportService.generatePdfReport(context, report)
 
                     if (file != null) {
                         onShareReport(file)
@@ -1854,7 +1833,7 @@ fun WeeklyReportCard(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
-                Text("Genera", fontWeight = FontWeight.Bold)
+                Text("Genera PDF", fontWeight = FontWeight.Bold)
             }
         }
     }

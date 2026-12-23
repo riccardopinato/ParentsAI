@@ -1,12 +1,12 @@
 package com.example.ui
 
 import android.content.Context
+import com.example.DiaryWeekReport
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.os.Environment
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.animation.*
@@ -1673,114 +1673,79 @@ fun PhotoDetailDialog(
 // ==========================================
 // 4. WEEKLY REPORT GENERATOR (PDF & IN-APP VIEW)
 // ==========================================
-object WeeklyReportService {
-    fun generatePdfReport(
-        context: Context,
-        babyName: String,
-        feedsCount: Int,
-        sleepHours: Double,
-        diapersCount: Int,
-        weight: Double?,
-        height: Double?,
-        milestonesCount: Int,
-        aiMessage: String
-    ): File? {
-        val pdfDocument = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create() // A4 Size
-        val page = pdfDocument.startPage(pageInfo)
-
-        val canvas = page.canvas
-        val paint = android.graphics.Paint()
-
-        // Background color
-        canvas.drawColor(android.graphics.Color.WHITE)
-
-        // Draw header
-        paint.color = android.graphics.Color.parseColor("#7EB8DA")
-        canvas.drawRect(0f, 0f, 595f, 120f, paint)
-
-        // Header Title
-        paint.color = android.graphics.Color.WHITE
-        paint.textSize = 28f
-        paint.isFakeBoldText = true
-        canvas.drawText("Weekly Report — GenitoriAI ✨", 40f, 60f, paint)
-
-        // Header Subtitle
-        paint.textSize = 14f
-        paint.isFakeBoldText = false
-        canvas.drawText("Resoconto della crescita e delle routine di $babyName", 40f, 90f, paint)
-
-        // Draw stats section
-        paint.color = android.graphics.Color.BLACK
-        paint.textSize = 18f
-        paint.isFakeBoldText = true
-        canvas.drawText("Riepilogo Attività Settimanali 🍼", 40f, 160f, paint)
-
-        paint.textSize = 14f
-        paint.isFakeBoldText = false
-        canvas.drawText("• Poppate Registrate: $feedsCount volte", 60f, 190f, paint)
-        canvas.drawText("• Ore Totali di Sonno: ${String.format(Locale.US, "%.1f", sleepHours)} ore", 60f, 215f, paint)
-        canvas.drawText("• Cambi Pannolino: $diapersCount pannolini", 60f, 240f, paint)
-
-        // Growth section
-        paint.textSize = 18f
-        paint.isFakeBoldText = true
-        canvas.drawText("Misure di Crescita 📏", 40f, 290f, paint)
-
-        paint.textSize = 14f
-        paint.isFakeBoldText = false
-        canvas.drawText("• Ultimo Peso: ${weight?.let { "$it kg" } ?: "non registrato"}", 60f, 320f, paint)
-        canvas.drawText("• Ultima Altezza: ${height?.let { "$it cm" } ?: "non registrata"}", 60f, 345f, paint)
-
-        // Milestones section
-        paint.textSize = 18f
-        paint.isFakeBoldText = true
-        canvas.drawText("Traguardi e Ricordi Raggiunti 🌟", 40f, 395f, paint)
-
-        paint.textSize = 14f
-        paint.isFakeBoldText = false
-        canvas.drawText("• Pietre miliari registrate: $milestonesCount traguardi", 60f, 425f, paint)
-
-        // AI Message section
-        paint.textSize = 18f
-        paint.isFakeBoldText = true
-        canvas.drawText("Informazioni aggiuntive", 40f, 480f, paint)
-
-        paint.textSize = 12f
-        paint.isFakeBoldText = false
-        val words = aiMessage.split(" ")
-        var line = ""
-        var yPos = 510f
-        for (word in words) {
-            if (paint.measureText("$line $word") < 500f) {
-                line = "$line $word"
-            } else {
-                canvas.drawText(line, 60f, yPos, paint)
-                line = word
-                yPos += 20f
-            }
-        }
-        if (line.isNotEmpty()) {
-            canvas.drawText(line, 60f, yPos, paint)
-        }
-
-        // Draw Footer
-        paint.textSize = 10f
-        paint.color = android.graphics.Color.GRAY
-        canvas.drawText("Generato da GenitoriAI - riepilogo dei dati registrati", 40f, 800f, paint)
-
-        pdfDocument.finishPage(page)
-
-        // Save PDF file to downloads or external cache directory
-        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "Weekly_Report_${babyName}.pdf")
+internal object WeeklyReportService {
+    fun generatePdfReport(context: Context, report: DiaryWeekReport): File? {
+        val pdfDocument = try { PdfDocument() } catch (_: Exception) { return null }
+        var output: File? = null
+        var completed = false
         return try {
-            pdfDocument.writeTo(FileOutputStream(file))
-            pdfDocument.close()
+            val page = pdfDocument.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+            try {
+                val canvas = page.canvas
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                paint.color = android.graphics.Color.parseColor("#7EB8DA")
+                canvas.drawRect(0f, 0f, 595f, 120f, paint)
+                paint.color = android.graphics.Color.WHITE
+                paint.textSize = 26f
+                paint.isFakeBoldText = true
+                canvas.drawText("Report settimanale — GenitoriAI", 40f, 54f, paint)
+                paint.textSize = 14f
+                paint.isFakeBoldText = false
+                canvas.drawText("Periodo: ${report.periodLabel}", 40f, 82f, paint)
+                paint.textSize = 12f
+                canvas.drawText("Ultimi 7 giorni di calendario, incluso oggi fino alla generazione", 40f, 103f, paint)
+
+                var y = 154f
+                fun section(title: String, rows: List<String>) {
+                    paint.color = android.graphics.Color.BLACK
+                    paint.textSize = 18f
+                    paint.isFakeBoldText = true
+                    canvas.drawText(title, 40f, y, paint)
+                    y += 27f
+                    paint.textSize = 14f
+                    paint.isFakeBoldText = false
+                    for (row in rows) {
+                        var line = ""
+                        for (word in ("• $row").split(" ")) {
+                            val next = if (line.isEmpty()) word else "$line $word"
+                            if (line.isNotEmpty() && paint.measureText(next) > 475f) {
+                                canvas.drawText(line, 60f, y, paint)
+                                y += 19f
+                                line = word
+                            } else {
+                                line = next
+                            }
+                        }
+                        if (line.isNotEmpty()) {
+                            canvas.drawText(line, 60f, y, paint)
+                            y += 20f
+                        }
+                    }
+                    y += 23f
+                }
+                section("Riepilogo attività settimanali", if (report.diary.hasData) report.diary.lines() else listOf("Nessun evento del diario registrato nel periodo."))
+                section("Misure di crescita registrate", report.growthLines())
+                section("Traguardi registrati", listOf("Pietre miliari nel periodo: ${report.milestonesCount}"))
+                section("Informazioni aggiuntive", listOf("Nessuna analisi AI effettuata.", "Solo dati registrati; nessun obiettivo o valutazione di salute."))
+                paint.textSize = 10f
+                paint.color = android.graphics.Color.GRAY
+                canvas.drawText("Generato da GenitoriAI - riepilogo dei dati registrati", 40f, 800f, paint)
+            } finally {
+                pdfDocument.finishPage(page)
+            }
+            // FileProvider exposes this cache file only through the user's explicit share grant.
+            val file = File.createTempFile("weekly_report_", ".pdf", context.cacheDir)
+            output = file
+            FileOutputStream(file).use { stream -> pdfDocument.writeTo(stream) }
+            if (file.length() <= 0L) throw java.io.IOException("Empty weekly report")
+            completed = true
             file
-        } catch (e: Exception) {
-            e.printStackTrace()
-            pdfDocument.close()
+        } catch (_: Exception) {
             null
+        } finally {
+            try { pdfDocument.close() } catch (_: Exception) { }
+            if (!completed) output?.delete()
         }
     }
 }
