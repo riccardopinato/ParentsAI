@@ -4,11 +4,12 @@ import android.content.Context
 import com.example.DiaryWeekReport
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -40,7 +41,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +55,8 @@ import com.example.R
 import com.example.data.*
 import com.example.ui.theme.*
 import com.example.viewmodel.BabyViewModel
+import com.example.service.PhotoAlbumStorage
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -163,34 +165,19 @@ object WhoDataService {
     )
 }
 
-// Helper to save drawables as local physical files
-fun copyDrawableToPhotosFolder(context: Context, resId: Int, name: String): File {
-    val dir = File(context.filesDir, "photos")
-    if (!dir.exists()) {
-        dir.mkdirs()
-    }
-    val file = File(dir, "$name.jpg")
-    if (!file.exists()) {
-        try {
-            val bitmap = BitmapFactory.decodeResource(context.resources, resId)
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-    return file
-}
-
-fun getPhotoPainterOrPath(context: Context, localPath: String): Any {
-    return when (localPath) {
-        "baby_smiling" -> R.drawable.baby_smiling
-        "baby_sleeping" -> R.drawable.baby_sleeping
-        "baby_playing" -> R.drawable.baby_playing
-        else -> {
-            val file = File(context.filesDir, "photos/$localPath.jpg")
-            if (file.exists()) file else R.drawable.baby_smiling
+// A missing or historical simulated photo must never masquerade as an actual child.
+@Composable
+internal fun DiaryPhoto(key: String, description: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val file = PhotoAlbumStorage.existingPhoto(File(context.filesDir, "photos"), key)
+    if (file != null) {
+        AsyncImage(model = file, contentDescription = description, modifier = modifier,
+            contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.BrokenImage, contentDescription = "Foto non disponibile",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -901,28 +888,10 @@ fun MilestoneTimelineItem(item: Milestone, onClick: () -> Unit) {
 
                 if (item.photoPaths.isNotBlank()) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    val imgSource = getPhotoPainterOrPath(context, item.photoPaths)
-                    if (imgSource is Int) {
-                        Image(
-                            painter = painterResource(imgSource),
-                            contentDescription = "Milestone photo",
-                            modifier = Modifier
+                    DiaryPhoto(item.photoPaths, "Milestone photo", Modifier
                                 .fillMaxWidth()
                                 .height(120.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        AsyncImage(
-                            model = imgSource,
-                            contentDescription = "Milestone photo",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
+                                .clip(RoundedCornerShape(12.dp)))
                 }
             }
         }
@@ -938,7 +907,6 @@ fun AddMilestoneDialog(
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("MOTORIO") }
-    var photoPaths by remember { mutableStateOf("") }
 
     val categories = listOf("MOTORIO", "COGNITIVO", "SOCIALE", "LINGUAGGIO")
 
@@ -987,31 +955,8 @@ fun AddMilestoneDialog(
                     }
                 }
 
-                Text("Aggiungi Foto", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    val context = LocalContext.current
-                    OutlinedButton(
-                        onClick = {
-                            photoPaths = "baby_smiling"
-                            Toast.makeText(context, "Foto Sorridente Aggiunta!", Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("😊 Sorriso")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            photoPaths = "baby_playing"
-                            Toast.makeText(context, "Foto Gioco Aggiunta!", Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("🧸 Gioco")
-                    }
-                }
+                Text("Per le foto reali usa l'album fotografico.", fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1024,7 +969,7 @@ fun AddMilestoneDialog(
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
-                                onSave(title, description, selectedCategory, System.currentTimeMillis(), photoPaths, false)
+                                onSave(title, description, selectedCategory, System.currentTimeMillis(), "", false)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
@@ -1106,28 +1051,10 @@ fun MilestoneDetailDialog(
                     }
 
                     if (milestone.photoPaths.isNotBlank()) {
-                        val imgSource = getPhotoPainterOrPath(context, milestone.photoPaths)
-                        if (imgSource is Int) {
-                            Image(
-                                painter = painterResource(imgSource),
-                                contentDescription = "Milestone photo detail",
-                                modifier = Modifier
+                        DiaryPhoto(milestone.photoPaths, "Milestone photo detail", Modifier
                                     .fillMaxWidth()
                                     .height(160.dp)
-                                    .clip(RoundedCornerShape(16.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            AsyncImage(
-                                model = imgSource,
-                                contentDescription = "Milestone photo detail",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(160.dp)
-                                    .clip(RoundedCornerShape(16.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+                                    .clip(RoundedCornerShape(16.dp)))
                     }
 
                     if (!milestone.description.isNullOrBlank()) {
@@ -1314,12 +1241,12 @@ fun MilestoneDetailDialog(
 fun PhotoBookScreen(
     photos: List<PhotoEntry>,
     onBackClick: () -> Unit,
-    onAddPhoto: (localPath: String, caption: String?, tag: String) -> Unit,
+    onAddPhoto: suspend (uri: Uri, caption: String?, tag: String) -> Boolean,
     onDeletePhoto: (Long) -> Unit
 ) {
     var selectedTagFilter by remember { mutableStateOf<String?>("TUTTI") }
     var selectedPhotoDetail by remember { mutableStateOf<PhotoEntry?>(null) }
-    var showCameraSimDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
 
     val tags = listOf("TUTTI", "MILESTONE", "QUOTIDIANO", "MEDICO", "FAMIGLIA")
     val filteredPhotos = if (selectedTagFilter == "TUTTI") photos else photos.filter { it.tag == selectedTagFilter }
@@ -1327,7 +1254,7 @@ fun PhotoBookScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Album di Noah 📸", fontWeight = FontWeight.Bold) },
+                title = { Text("Diario fotografico 📸", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Indietro")
@@ -1338,12 +1265,12 @@ fun PhotoBookScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showCameraSimDialog = true },
+                onClick = { showImportDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("camera_scatto_fab")
             ) {
-                Icon(Icons.Default.CameraAlt, contentDescription = "Scatta Foto")
+                Icon(Icons.Default.CameraAlt, contentDescription = "Importa foto")
             }
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -1401,13 +1328,10 @@ fun PhotoBookScreen(
         }
     }
 
-    if (showCameraSimDialog) {
-        CameraSimulatorDialog(
-            onDismiss = { showCameraSimDialog = false },
-            onCapture = { simId, caption, tag ->
-                onAddPhoto(simId, caption, tag)
-                showCameraSimDialog = false
-            }
+    if (showImportDialog) {
+        PhotoImportDialog(
+            onDismiss = { showImportDialog = false },
+            onImport = onAddPhoto
         )
     }
 
@@ -1427,7 +1351,6 @@ fun PhotoBookScreen(
 @Composable
 fun PhotoBookGridItem(photo: PhotoEntry, onClick: () -> Unit) {
     val context = LocalContext.current
-    val imgSource = getPhotoPainterOrPath(context, photo.localPath)
 
     Box(
         modifier = Modifier
@@ -1436,21 +1359,7 @@ fun PhotoBookGridItem(photo: PhotoEntry, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .testTag("photo_grid_item")
     ) {
-        if (imgSource is Int) {
-            Image(
-                painter = painterResource(imgSource),
-                contentDescription = "Photo thumbnail",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            AsyncImage(
-                model = imgSource,
-                contentDescription = "Photo thumbnail",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        }
+        DiaryPhoto(photo.localPath, "Photo thumbnail", Modifier.fillMaxSize())
 
         // Tag label overlay in bottom
         Box(
@@ -1473,93 +1382,52 @@ fun PhotoBookGridItem(photo: PhotoEntry, onClick: () -> Unit) {
 }
 
 @Composable
-fun CameraSimulatorDialog(
+fun PhotoImportDialog(
     onDismiss: () -> Unit,
-    onCapture: (simId: String, caption: String?, tag: String) -> Unit
+    onImport: suspend (uri: Uri, caption: String?, tag: String) -> Boolean,
 ) {
-    var captionText by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf("") }
     var selectedTag by remember { mutableStateOf("QUOTIDIANO") }
-    var selectedScenario by remember { mutableStateOf("baby_smiling") }
-
-    val tags = listOf("QUOTIDIANO", "MILESTONE", "MEDICO", "FAMIGLIA")
-    val scenarios = listOf(
-        "baby_smiling" to "😊 Noah che Sorride",
-        "baby_sleeping" to "😴 Noah che Dorme",
-        "baby_playing" to "🧸 Noah che Gioca"
-    )
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text("Simula Scatto Fotocamera 📸", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-
-                Text("Seleziona Cosa Fotografare:", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                scenarios.forEach { (scenId, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (selectedScenario == scenId) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable { selectedScenario = scenId }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selectedScenario == scenId, onClick = { selectedScenario = scenId })
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(label, fontWeight = FontWeight.SemiBold)
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selected ->
+        uri = selected
+        error = false
+    }
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
+        Card(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Importa foto", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Seleziona un JPEG reale (massimo 16 MB). Rimane nella memoria privata dell'app.")
+                OutlinedButton(onClick = { picker.launch("image/jpeg") }, enabled = !busy) {
+                    Text(if (uri == null) "Scegli JPEG" else "JPEG selezionato · cambia")
+                }
+                OutlinedTextField(value = caption, onValueChange = { caption = it }, enabled = !busy,
+                    label = { Text("Didascalia della foto") }, modifier = Modifier.fillMaxWidth().testTag("photo_caption_input"))
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("QUOTIDIANO", "MILESTONE", "MEDICO", "FAMIGLIA").forEach { tag ->
+                        FilterChip(selected = tag == selectedTag, onClick = { selectedTag = tag },
+                            enabled = !busy, label = { Text(tag) })
                     }
                 }
-
-                OutlinedTextField(
-                    value = captionText,
-                    onValueChange = { captionText = it },
-                    label = { Text("Didascalia della foto") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("photo_caption_input")
-                )
-
-                Text("Seleziona Tag", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    tags.forEach { tag ->
-                        FilterChip(
-                            selected = selectedTag == tag,
-                            onClick = { selectedTag = tag },
-                            label = { Text(tag) }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Annulla")
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            onCapture(selectedScenario, captionText.ifEmpty { null }, selectedTag)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text("Scatta!")
-                    }
+                if (error) Text("Impossibile importare il JPEG. Nessuna foto fittizia è stata inserita.",
+                    color = MaterialTheme.colorScheme.error)
+                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss, enabled = !busy) { Text("Annulla") }
+                    Button(enabled = uri != null && !busy, onClick = {
+                        val selected = uri ?: return@Button
+                        busy = true
+                        error = false
+                        scope.launch {
+                            if (onImport(selected, caption.ifBlank { null }, selectedTag)) onDismiss()
+                            else { error = true; busy = false }
+                        }
+                    }) { Text("Salva") }
                 }
             }
         }
@@ -1573,7 +1441,7 @@ fun PhotoDetailDialog(
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
-    val imgSource = getPhotoPainterOrPath(context, photo.localPath)
+    var showShareWarning by remember(photo.id) { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -1594,21 +1462,7 @@ fun PhotoDetailDialog(
                         .height(240.dp)
                         .clip(RoundedCornerShape(16.dp))
                 ) {
-                    if (imgSource is Int) {
-                        Image(
-                            painter = painterResource(imgSource),
-                            contentDescription = "Photo detail",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        AsyncImage(
-                            model = imgSource,
-                            contentDescription = "Photo detail",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
+                    DiaryPhoto(photo.localPath, "Photo detail", Modifier.fillMaxSize())
                 }
 
                 photo.caption?.let {
@@ -1643,20 +1497,9 @@ fun PhotoDetailDialog(
                     }
 
                     Row {
-                        IconButton(onClick = {
-                            // Share action
-                            try {
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Momenti GenitoriAI")
-                                    putExtra(Intent.EXTRA_TEXT, "Guarda questa foto di Noah! ${photo.caption ?: ""}")
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "Condividi Ricordo"))
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }) {
-                            Icon(Icons.Default.Share, contentDescription = "Condividi")
+                        val shareable = PhotoAlbumStorage.existingPhoto(File(context.filesDir, "photos"), photo.localPath)
+                        IconButton(enabled = shareable != null, onClick = { showShareWarning = true }) {
+                            Icon(Icons.Default.Share, contentDescription = "Condividi foto")
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(onClick = onDismiss) {
@@ -1666,6 +1509,36 @@ fun PhotoDetailDialog(
                 }
             }
         }
+    }
+    if (showShareWarning) {
+        AlertDialog(
+            onDismissRequest = { showShareWarning = false },
+            title = { Text("Condividi foto originale?") },
+            text = { Text("Il JPEG originale può contenere dati EXIF, come data, dispositivo e posizione GPS. " +
+                "Questi dati non vengono rimossi: la foto sarà disponibile all'app che scegli. " +
+                "Condividila soltanto se vuoi trasmettere anche queste informazioni.") },
+            dismissButton = {
+                TextButton(onClick = { showShareWarning = false }) { Text("Annulla") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showShareWarning = false
+                    try {
+                        val file = PhotoAlbumStorage.existingPhoto(File(context.filesDir, "photos"), photo.localPath)
+                            ?: throw IllegalStateException("Foto non disponibile")
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/jpeg"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Condividi foto"))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Condivisione non disponibile", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Continua") }
+            },
+        )
     }
 }
 

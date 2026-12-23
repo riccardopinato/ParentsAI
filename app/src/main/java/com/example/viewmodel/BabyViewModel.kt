@@ -1,6 +1,20 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
+import com.example.service.PhotoAlbumStorage
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +29,8 @@ sealed interface AiUiState {
     data class Success(val result: GenitoriAiResult) : AiUiState
     data class Error(val error: String) : AiUiState
 }
+
+private val photoWriteLock = Mutex()
 
 class BabyViewModel internal constructor(
     application: Application,
@@ -504,29 +520,98 @@ class BabyViewModel internal constructor(
     }
 
     // Photo Entry CRUD
-    fun addPhotoEntry(
-        localPath: String,
-        timestamp: Long,
-        caption: String? = null,
-        milestoneId: Long? = null,
-        tag: String
-    ) {
-        viewModelScope.launch {
-            repository.insertPhotoEntry(
-                PhotoEntry(
-                    localPath = localPath,
-                    timestamp = timestamp,
-                    caption = caption,
-                    milestoneId = milestoneId,
-                    tag = tag
-                )
-            )
+    suspend fun importPhoto(uri: Uri, caption: String?, tag: String): Boolean {
+        if (uri.scheme != "content" || tag !in setOf("MILESTONE", "QUOTIDIANO", "MEDICO", "FAMIGLIA")) return false
+        val caller = currentCoroutineContext()
+        val application = getApplication<Application>()
+        val directory = File(application.filesDir, "photos")
+        return photoWriteLock.withLock {
+            // Complete bounded staging and index publication together even if the screen goes away.
+            // Cancellation is still checked during the input copy, before the index is committed.
+            withContext(Dispatchers.IO + NonCancellable) {
+                var key: String? = null
+                try {
+                    caller.ensureActive()
+                    val imported = application.contentResolver.openInputStream(uri)?.use { stream ->
+                        PhotoAlbumStorage.importJpeg(directory, stream, { caller.ensureActive() }) { file ->
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(file.path, bounds)
+                            if (bounds.outMimeType != "image/jpeg" || bounds.outWidth <= 0 ||
+                                bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 40_000_000L
+                            ) {
+                                false
+                            } else {
+                                val sample = BitmapFactory.Options().apply { inSampleSize = 8 }
+                                BitmapFactory.decodeFile(file.path, sample)?.let { bitmap ->
+                                    bitmap.recycle()
+                                    true
+                                } ?: false
+                            }
+                        }.also { key = it }
+                    } ?: throw IOException("Foto non leggibile.")
+                    caller.ensureActive()
+                    repository.insertPhotoEntry(PhotoEntry(localPath = imported,
+                        timestamp = System.currentTimeMillis(), caption = caption, tag = tag))
+                    true
+                } catch (e: Exception) {
+                    // A database exception can be ambiguous: do not delete bytes referenced by a committed row.
+                    key?.let { imported ->
+                        if (runCatching { repository.getAllPhotoEntries().none { it.localPath == imported } }
+                                .getOrDefault(false)) {
+                            PhotoAlbumStorage.existingPhoto(directory, imported)?.delete()
+                        }
+                    }
+                    if (e is CancellationException) throw e
+                    false
+                }
+            }
         }
     }
 
     fun deletePhotoEntry(id: Long) {
         viewModelScope.launch {
-            repository.deletePhotoEntryById(id)
+            val result = try {
+                photoWriteLock.withLock {
+                    withContext(Dispatchers.IO + NonCancellable) {
+                        val entry = repository.getAllPhotoEntries().find { it.id == id }
+                            ?: return@withContext PhotoAlbumStorage.DeleteResult.INDEX_UNCONFIRMED
+                        PhotoAlbumStorage.removeIndexedPhoto(
+                            key = entry.localPath,
+                            deleteIndexConfirmed = {
+                                repository.deletePhotoEntryById(id)
+                                repository.getAllPhotoEntries().none { it.id == id }
+                            },
+                            stillReferenced = {
+                                repository.getAllPhotoEntries().any { it.localPath == entry.localPath } ||
+                                    repository.getAllMilestones().any {
+                                        entry.localPath in it.photoPaths.split(',').map(String::trim)
+                                    }
+                            },
+                            unlink = {
+                                PhotoAlbumStorage.unlinkImported(
+                                    File(getApplication<Application>().filesDir, "photos"), entry.localPath
+                                )
+                            },
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                PhotoAlbumStorage.DeleteResult.INDEX_UNCONFIRMED
+            }
+            val message = when (result) {
+                PhotoAlbumStorage.DeleteResult.DELETED -> null
+                PhotoAlbumStorage.DeleteResult.INDEX_UNCONFIRMED ->
+                    "Eliminazione non confermata. Il file non è stato rimosso."
+                PhotoAlbumStorage.DeleteResult.INDEX_REMOVED_FILE_RETAINED ->
+                    "Voce rimossa, ma la cancellazione del file locale non è confermata."
+                PhotoAlbumStorage.DeleteResult.INDEX_REMOVED_SHARED ->
+                    "Voce rimossa; foto conservata perché collegata ad altri ricordi."
+                PhotoAlbumStorage.DeleteResult.INDEX_REMOVED_LEGACY ->
+                    "Voce rimossa. Eventuali file storici non sono stati modificati."
+            }
+            if (message != null) Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_LONG).show()
         }
     }
 }

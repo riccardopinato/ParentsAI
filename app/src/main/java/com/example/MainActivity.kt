@@ -347,7 +347,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                             SubScreen.PHOTO_BOOK -> com.example.ui.PhotoBookScreen(
                                 photos = photoEntries,
                                 onBackClick = { currentSubScreen = SubScreen.NONE },
-                                onAddPhoto = { p, c, t -> viewModel.addPhotoEntry(p, System.currentTimeMillis(), c, null, t) },
+                                onAddPhoto = { uri, c, t -> viewModel.importPhoto(uri, c, t) },
                                 onDeletePhoto = { viewModel.deletePhotoEntry(it) }
                             )
                             SubScreen.SETTINGS -> com.example.ui.SettingsScreen(
@@ -1657,23 +1657,8 @@ fun LastMilestoneCard(
                 ) {
                     val context = LocalContext.current
                     if (milestone.photoPaths.isNotBlank()) {
-                        val imgSource = com.example.ui.getPhotoPainterOrPath(context, milestone.photoPaths)
                         Box(modifier = Modifier.size(60.dp).clip(RoundedCornerShape(12.dp))) {
-                            if (imgSource is Int) {
-                                Image(
-                                    painter = painterResource(imgSource),
-                                    contentDescription = "Milestone preview",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                AsyncImage(
-                                    model = imgSource,
-                                    contentDescription = "Milestone preview",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
+                            com.example.ui.DiaryPhoto(milestone.photoPaths, "Milestone preview", Modifier.fillMaxSize())
                         }
                     } else {
                         Box(
@@ -1741,28 +1726,13 @@ fun PhotoBookPreviewCard(
                 ) {
                     val context = LocalContext.current
                     photoEntries.take(4).forEach { photo ->
-                        val imgSource = com.example.ui.getPhotoPainterOrPath(context, photo.localPath)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(12.dp))
                         ) {
-                            if (imgSource is Int) {
-                                Image(
-                                    painter = painterResource(imgSource),
-                                    contentDescription = "Preview photo",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                AsyncImage(
-                                    model = imgSource,
-                                    contentDescription = "Preview photo",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
+                            com.example.ui.DiaryPhoto(photo.localPath, "Preview photo", Modifier.fillMaxSize())
                         }
                     }
                     // fill empty spaces if less than 4 photos

@@ -86,6 +86,10 @@ class BabyRepository(private val babyDao: BabyDao) {
     }
 
     // Photo Entries
+    suspend fun getAllPhotoEntries(): List<PhotoEntry> = babyDao.getAllPhotoEntries()
+
+    suspend fun getAllMilestones(): List<Milestone> = babyDao.getAllMilestones()
+
     suspend fun insertPhotoEntry(entry: PhotoEntry) {
         babyDao.insertPhotoEntry(entry)
     }
