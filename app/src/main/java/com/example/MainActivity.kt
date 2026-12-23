@@ -112,7 +112,6 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
 
     val dailyAdvice by viewModel.dailyAdvice.collectAsStateWithLifecycle()
     val patternInsight by viewModel.patternInsight.collectAsStateWithLifecycle()
-    val motivationalQuote by viewModel.motivationalQuote.collectAsStateWithLifecycle()
 
     val milestones by viewModel.milestones.collectAsStateWithLifecycle()
     val growthRecords by viewModel.growthRecords.collectAsStateWithLifecycle()
@@ -319,7 +318,6 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                                 routineItems = routineItems,
                                 dailyAdvice = dailyAdvice,
                                 patternInsight = patternInsight,
-                                motivationalQuote = motivationalQuote,
                                 milestones = milestones,
                                 growthRecords = growthRecords,
                                 photoEntries = photoEntries,
@@ -1336,305 +1334,77 @@ fun QuickActionsGrid2x2(
 }
 
 @Composable
-fun ProgressSummaryCard(profile: BabyProfile?, logs: List<LogEntry>) {
-    val todayCal = Calendar.getInstance()
-    val todayYear = todayCal.get(Calendar.YEAR)
-    val todayDayOfYear = todayCal.get(Calendar.DAY_OF_YEAR)
-
-    val logsToday = logs.filter { log ->
-        val logCal = Calendar.getInstance().apply { timeInMillis = log.timestamp }
-        logCal.get(Calendar.YEAR) == todayYear && logCal.get(Calendar.DAY_OF_YEAR) == todayDayOfYear
-    }
-
-    val ageInMonths = profile?.let { com.example.data.completedAgeMonths(it.birthDateTimestamp) } ?: 0
-
-    val targetFeeds = if (ageInMonths < 6) 6 else if (ageInMonths < 12) 5 else 4
-    val targetSleepHours = if (ageInMonths < 6) 16f else if (ageInMonths < 12) 14f else 12f
-    val targetSleepMins = (targetSleepHours * 60).toInt()
-    val targetDiapers = 6
-
-    val todayFeeds = logsToday.filter { it.type == "FEED" }.size
-    val todaySleepMins = logsToday.filter { it.type == "SLEEP" }.sumOf { it.durationMins }
-    val todaySleepHours = String.format(Locale.US, "%.1f", todaySleepMins / 60.0)
-    val todayDiapers = logsToday.filter { it.type == "DIAPER" }.size
-    val todaySolids = logsToday.filter { it.type == "SOLID" }.size
-
-    val feedProgress = (todayFeeds.toFloat() / targetFeeds).coerceAtMost(1.0f)
-    val sleepProgress = (todaySleepMins.toFloat() / targetSleepMins).coerceAtMost(1.0f)
-    val diaperProgress = (todayDiapers.toFloat() / targetDiapers).coerceAtMost(1.0f)
-
-    val solidProgress = if (ageInMonths >= 6) {
-        val targetSolids = if (ageInMonths >= 12) 3 else 2
-        (todaySolids.toFloat() / targetSolids).coerceAtMost(1.0f)
-    } else {
-        0.0f
-    }
-
-    val totalProgress = if (ageInMonths >= 6) {
-        ((feedProgress + sleepProgress + diaperProgress + solidProgress) / 4f * 100).toInt()
-    } else {
-        ((feedProgress + sleepProgress + diaperProgress) / 3f * 100).toInt()
-    }
-
+private fun ProgressSummaryCard(summary: DiaryDaySummary) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("progress_summary_card"),
+        modifier = Modifier.fillMaxWidth().testTag("progress_summary_card"),
         shape = RoundedCornerShape(24.dp),
         border = BorderStroke(3.5.dp, MaterialTheme.colorScheme.primary),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .background(Color.White, shape = RoundedCornerShape(18.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(6.dp)
+                .background(MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp))
                 .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), shape = RoundedCornerShape(18.dp))
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1.3f)
-                ) {
-                    Text(
-                        text = "Il tuo riepilogo di oggi",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .background(AccentPappa.copy(alpha = 0.2f), shape = CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("🍼", fontSize = 12.sp)
-                            }
-                            Text(
-                                text = "$todayFeeds / $targetFeeds Poppate",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .background(AccentNanna.copy(alpha = 0.2f), shape = CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("😴", fontSize = 12.sp)
-                            }
-                            Text(
-                                text = "${todaySleepHours}h / ${targetSleepHours.toInt()}h Sonno",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .background(AccentPannolino.copy(alpha = 0.2f), shape = CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("🧷", fontSize = 12.sp)
-                            }
-                            Text(
-                                text = "$todayDiapers / $targetDiapers Cambi",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        if (todaySolids > 0 || ageInMonths >= 6) {
-                            val targetSolids = if (ageInMonths >= 12) 3 else 2
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f), shape = CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("🥣", fontSize = 12.sp)
-                                }
-                                Text(
-                                    text = "$todaySolids / $targetSolids Pappe Solide",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(90.dp)
-                        .weight(0.7f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        progress = { totalProgress / 100f },
-                        modifier = Modifier.size(80.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 8.dp,
-                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                    )
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "$totalProgress%",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Routine",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            Text("Il tuo riepilogo di oggi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            if (!summary.hasData) {
+                Text("Nessun evento registrato per oggi.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                summary.lines().forEach { line ->
+                    Text(line, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
+            Text("Solo dati del diario. Non indica obiettivi o valutazioni di salute.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-fun ShareSummaryCard(profile: BabyProfile?, logs: List<LogEntry>, quote: String) {
+private fun ShareSummaryCard(summary: DiaryDaySummary) {
     val context = LocalContext.current
-    val babyName = profile?.name ?: "Bambino"
-
-    val todayCal = Calendar.getInstance()
-    val todayYear = todayCal.get(Calendar.YEAR)
-    val todayDayOfYear = todayCal.get(Calendar.DAY_OF_YEAR)
-
-    val logsToday = logs.filter { log ->
-        val logCal = Calendar.getInstance().apply { timeInMillis = log.timestamp }
-        logCal.get(Calendar.YEAR) == todayYear && logCal.get(Calendar.DAY_OF_YEAR) == todayDayOfYear
-    }
-
-    val feeds = logsToday.filter { it.type == "FEED" }.size
-    val sleepHours = String.format(Locale.US, "%.1f", logsToday.filter { it.type == "SLEEP" }.sumOf { it.durationMins } / 60.0)
-
-    val finalQuote = quote.ifEmpty {
-        if (feeds >= 4) {
-            "Oggi $babyName è un piccolo sole! Cresce visibilmente e rasserena tutta la casa. State facendo un lavoro meraviglioso, super genitori! ✨"
-        } else {
-            "$babyName si sta godendo una giornata tranquilla di riposo e coccole. Ricordate di respirare e godervi ogni piccolo istante! 💕"
-        }
-    }
-
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("share_summary_card"),
+        modifier = Modifier.fillMaxWidth().testTag("share_summary_card"),
         shape = RoundedCornerShape(24.dp),
         border = BorderStroke(3.5.dp, MaterialTheme.colorScheme.secondary),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .background(Color.White, shape = RoundedCornerShape(18.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(6.dp)
+                .background(MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp))
                 .border(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f), shape = RoundedCornerShape(18.dp))
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("✨", fontSize = 18.sp)
-                    Text(
-                        text = "La Card Condivisibile del Giorno",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Text(
-                    text = "“ $finalQuote ”",
-                    fontSize = 14.sp,
-                    fontStyle = FontStyle.Italic,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 20.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("🍼 $feeds pappe", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("•", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("😴 ${sleepHours}h nanna", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                }
-
-                Button(
-                    onClick = {
-                        val shareText = "Il mio piccolo traguardo di oggi con GenitoriAI! 🌟\n\n$finalQuote\n\n🍼 Pappe: $feeds | 😴 Sonno: ${sleepHours}h\nCresciamo felici giorno dopo giorno! 💕"
+            Text("Riepilogo condivisibile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            if (summary.hasData) {
+                Text(summary.shareText(), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+            } else {
+                Text("Non ci sono ancora dati da condividere.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Il testo include soltanto il riepilogo mostrato qui, senza nome, note o foto. Scegli tu il destinatario.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(
+                enabled = summary.hasData,
+                onClick = {
+                    if (summary.hasData) {
                         val intent = Intent().apply {
                             action = Intent.ACTION_SEND
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, shareText)
+                            putExtra(Intent.EXTRA_TEXT, summary.shareText())
                         }
-                        context.startActivity(Intent.createChooser(intent, "Condividi i progressi con la famiglia"))
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    shape = RoundedCornerShape(100),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = "Condividi",
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Condividi i progressi",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
+                        context.startActivity(Intent.createChooser(intent, "Condividi il riepilogo del diario"))
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                shape = RoundedCornerShape(100),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Condividi riepilogo", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1647,7 +1417,6 @@ fun DashboardTab(
     routineItems: List<RoutineItem>,
     dailyAdvice: String,
     patternInsight: String,
-    motivationalQuote: String,
     milestones: List<Milestone>,
     growthRecords: List<GrowthRecord>,
     photoEntries: List<PhotoEntry>,
@@ -1658,6 +1427,16 @@ fun DashboardTab(
     viewModel: BabyViewModel
 ) {
     val context = LocalContext.current
+    var summaryTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            summaryTick++
+        }
+    }
+    val summary = remember(logs, summaryTick) {
+        diaryDaySummary(logs, System.currentTimeMillis(), TimeZone.getDefault())
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1709,12 +1488,12 @@ fun DashboardTab(
 
         // 4. Progress Summary Card ("Il tuo riepilogo di oggi")
         item {
-            ProgressSummaryCard(profile = profile, logs = logs)
+            ProgressSummaryCard(summary)
         }
 
-        // 5. GenitoriAI Postcard (Shareable daily achievements)
+        // 5. Explicit local diary summary sharing
         item {
-            ShareSummaryCard(profile = profile, logs = logs, quote = motivationalQuote)
+            ShareSummaryCard(summary)
         }
 
         // 5b. Daily Advice Card (Consiglio del giorno with Ask a Question)
