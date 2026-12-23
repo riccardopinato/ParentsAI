@@ -19,8 +19,6 @@ import kotlinx.coroutines.ensureActive
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-// Exact built-in resource keys used by getPhotoPainterOrPath; never user-photo substitutes.
-internal val bundledPhotoKeys = setOf("baby_smiling", "baby_sleeping", "baby_playing")
 
 object BackupService {
 
