@@ -43,21 +43,22 @@ internal fun diaryDaySummary(
     logs: List<LogEntry>,
     nowMs: Long,
     zone: TimeZone = TimeZone.getDefault(),
-): DiaryDaySummary {
-    val calendar = GregorianCalendar(zone).apply {
+): DiaryDaySummary = diaryPeriodSummary(
+    logs, diaryCivilDateStart(nowMs, zone, 0), diaryCivilDateStart(nowMs, zone, 1), nowMs,
+)
+
+internal fun diaryCivilDateStart(nowMs: Long, zone: TimeZone, daysOffset: Int): Long =
+    GregorianCalendar(zone).apply {
         timeInMillis = nowMs
+        add(Calendar.DAY_OF_MONTH, daysOffset)
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
-    }
-    val start = calendar.timeInMillis
-    calendar.add(Calendar.DAY_OF_MONTH, 1)
-    calendar.set(Calendar.HOUR_OF_DAY, 0)
-    calendar.set(Calendar.MINUTE, 0)
-    calendar.set(Calendar.SECOND, 0)
-    calendar.set(Calendar.MILLISECOND, 0)
-    val end = calendar.timeInMillis
+    }.timeInMillis
+
+/** Same observed-record rules for any half-open civil period through nowMs. */
+internal fun diaryPeriodSummary(logs: List<LogEntry>, start: Long, end: Long, nowMs: Long): DiaryDaySummary {
     var feeds = 0
     var diapers = 0
     var solids = 0
@@ -70,17 +71,17 @@ internal fun diaryDaySummary(
         // not attest a caregiver-recorded feeding, sleep or diaper event.
         if (entry.isAiAnalyzed || entry.aiAnalysisText.isNotBlank()) continue
         if (entry.timestamp > nowMs) continue
-        val today = entry.timestamp >= start && entry.timestamp < end
+        val inPeriod = entry.timestamp >= start && entry.timestamp < end
         when (entry.type) {
-            "FEED" -> if (today) feeds++
-            "DIAPER" -> if (today) diapers++
-            "SOLID" -> if (today) solids++
+            "FEED" -> if (inPeriod) feeds++
+            "DIAPER" -> if (inPeriod) diapers++
+            "SOLID" -> if (inPeriod) solids++
             "SLEEP" -> {
                 val stop = entry.sleepEndTime
                 if (entry.isSleepActive) {
                     active = true
                 } else if (stop == null) {
-                    if (today) {
+                    if (inPeriod) {
                         manualRecords++
                         manualMinutes += entry.durationMins.coerceAtLeast(0).toLong()
                     }
