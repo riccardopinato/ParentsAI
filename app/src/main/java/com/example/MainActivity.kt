@@ -1803,24 +1803,23 @@ fun WeeklyReportCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f)),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f))
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("📄", fontSize = 22.sp)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Report Settimanale PDF", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("Report Settimanale PDF", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text("Ultimi 7 giorni di calendario, incluso oggi. Il PDF contiene conteggi, misure e traguardi registrati, senza nome, note o foto. Dopo la generazione scegli tu il destinatario.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
             }
-            Spacer(modifier = Modifier.width(12.dp))
             Button(
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val report = diaryWeekReport(logs, growthRecords, milestones, System.currentTimeMillis())
                     val file = com.example.ui.WeeklyReportService.generatePdfReport(context, report)
