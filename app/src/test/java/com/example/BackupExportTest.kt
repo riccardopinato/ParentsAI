@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.BabyDatabase
 import com.example.data.BabyProfile
 import com.example.data.LogEntry
+import com.example.data.Milestone
 import com.example.data.PhotoEntry
 import com.example.service.BackupService
 import com.example.service.BackupPreviewException
@@ -272,6 +273,184 @@ class BackupExportTest {
         inspect("""["baby_smiling","baby_smiling"]""", key = "baby_smiling")
         inspect("""["baby_smiling"]""", key = "baby_smiling", withFile = true)
         inspect("""["baby_smiling"]""", key = "baby_smiling", type = "light")
+    }
+
+    @Test
+    fun fullExportIncludesMilestoneOnlyAndSharedFilesWithoutInventingAlbumRows() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()
+        val milestoneOnly = "fixture-${UUID.randomUUID()}"
+        val shared = "fixture-${UUID.randomUUID()}"
+        val photoDir = File(context.filesDir, "photos").apply { mkdirs() }
+        val onlyFile = File(photoDir, "$milestoneOnly.jpg")
+        val sharedFile = File(photoDir, "$shared.jpg")
+        val onlyBytes = byteArrayOf(1, 3, 5)
+        val sharedBytes = byteArrayOf(2, 4, 6)
+        onlyFile.writeBytes(onlyBytes)
+        sharedFile.writeBytes(sharedBytes)
+        assertFalse(File(photoDir, "baby_sleeping.jpg").exists())
+        try {
+            val dao = db.babyDao()
+            dao.insertPhotoEntry(PhotoEntry(id = 1L, localPath = milestoneOnly, timestamp = 1000L, tag = "FAMIGLIA"))
+            dao.insertPhotoEntry(PhotoEntry(id = 2L, localPath = shared, timestamp = 2000L, tag = "QUOTIDIANO"))
+            dao.insertPhotoEntry(PhotoEntry(id = 3L, localPath = shared, timestamp = 3000L, tag = "FAMIGLIA"))
+            dao.insertMilestone(Milestone(id = 1L, title = "Fixture", description = null,
+                timestamp = 4000L, category = "MOTORIO", photoPaths = milestoneOnly))
+            dao.insertMilestone(Milestone(id = 2L, title = "Fixture 2", description = null,
+                timestamp = 5000L, category = "MOTORIO", photoPaths = "$shared, baby_sleeping"))
+            // Mirrors the source-supported state after removing the album row:
+            // a milestone still refers to these retained originals.
+            dao.deletePhotoEntryById(1L)
+            assertTrue(onlyFile.isFile)
+            val file = BackupService.createBackup(context, dao, "Fixture", true)
+            try {
+                ZipFile(file).use { zip ->
+                    fun text(name: String) = zip.getInputStream(zip.getEntry(name)).bufferedReader().use { it.readText() }
+                    assertNotNull(zip.getEntry("photos/$milestoneOnly.jpg"))
+                    assertArrayEquals(onlyBytes, zip.getInputStream(zip.getEntry("photos/$milestoneOnly.jpg")).use { it.readBytes() })
+                    assertArrayEquals(sharedBytes, zip.getInputStream(zip.getEntry("photos/$shared.jpg")).use { it.readBytes() })
+                    assertEquals(setOf("photos/$milestoneOnly.jpg", "photos/$shared.jpg"),
+                        zip.entries().asSequence().map { it.name }.filter { it.startsWith("photos/") }.toSet())
+                    val manifest = JSONObject(text("manifest.json"))
+                    assertEquals(2, manifest.getInt("totalPhotos"))
+                    assertEquals("baby_sleeping", manifest.getJSONArray("bundledPhotoKeysWithoutFile").getString(0))
+                    val milestones = JSONArray(text("data/milestones.json"))
+                    val paths = (0 until milestones.length()).map { milestones.getJSONObject(it).getString("photoPaths") }.toSet()
+                    assertEquals(setOf(milestoneOnly, "$shared, baby_sleeping"), paths)
+                }
+                val inventory = file.inputStream().use { LegacyBackupInspector.inspect(it, scratch.root) }
+                assertEquals(2, inventory.photosIndexed)
+                assertEquals(2, inventory.photoFilesPresent)
+                assertEquals(1, inventory.bundledWithoutFile)
+                assertEquals(0, inventory.missingPhotoFiles)
+                assertEquals(2, dao.getAllPhotoEntries().size)
+                assertEquals(2, dao.getAllMilestones().size)
+            } finally {
+                file.delete()
+            }
+        } finally {
+            onlyFile.delete()
+            sharedFile.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun missingMilestoneOnlyOriginalRejectsFullWithoutAffectingLightExport() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()
+        try {
+            val dao = db.babyDao()
+            val missing = "missing-${UUID.randomUUID()}"
+            dao.insertMilestone(Milestone(id = 1L, title = "Fixture", description = null,
+                timestamp = 1000L, category = "MOTORIO", photoPaths = missing))
+            val light = BackupService.createBackup(context, dao, "Fixture", false)
+            try {
+                val summary = light.inputStream().use { LegacyBackupInspector.inspect(it, scratch.root) }
+                assertFalse(summary.full)
+                assertEquals(1, summary.milestones)
+                assertEquals(0, summary.photoFilesPresent)
+                val before = light.parentFile!!.list()!!.toSet()
+                val original = light.readBytes()
+                try {
+                    BackupService.createBackup(context, dao, "Fixture", true)
+                    fail("Missing milestone-only original must not produce a full backup")
+                } catch (_: IOException) {
+                    assertEquals(before, light.parentFile!!.list()!!.toSet())
+                    assertArrayEquals(original, light.readBytes())
+                    assertEquals(missing, dao.getAllMilestones().single().photoPaths)
+                }
+            } finally {
+                light.delete()
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun fullExportRejectsMilestoneReferenceToSiblingSymlink() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()
+        val photoDir = File(context.filesDir, "photos").apply { mkdirs() }
+        val unrelatedFile = File(photoDir, "fixture-${UUID.randomUUID()}.jpg")
+        val key = "fixture-${UUID.randomUUID()}"
+        val link = File(photoDir, "$key.jpg")
+        val bytes = byteArrayOf(7, 8, 9)
+        unrelatedFile.writeBytes(bytes)
+        try {
+            java.nio.file.Files.createSymbolicLink(link.toPath(), unrelatedFile.toPath())
+            val dao = db.babyDao()
+            dao.insertMilestone(Milestone(id = 1L, title = "Fixture", description = null,
+                timestamp = 1000L, category = "MOTORIO", photoPaths = key))
+            val light = BackupService.createBackup(context, dao, "Fixture", false)
+            try {
+                val before = light.parentFile!!.list()!!.toSet()
+                val original = light.readBytes()
+                try {
+                    BackupService.createBackup(context, dao, "Fixture", true)
+                    fail("A link must not substitute a different private photo")
+                } catch (_: IOException) {
+                    assertEquals(before, light.parentFile!!.list()!!.toSet())
+                    assertArrayEquals(original, light.readBytes())
+                    assertArrayEquals(bytes, unrelatedFile.readBytes())
+                    assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+                }
+            } finally {
+                light.delete()
+            }
+        } finally {
+            link.delete()
+            unrelatedFile.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun legacyFullPreviewReportsMissingMilestoneFilesAndRejectsUnreferencedFiles() {
+        val entries = mapOf(
+            "manifest.json" to """{"app":"GenitoriAI","version":"1.0.0","type":"full","totalLogs":0,"totalRoutines":0,"totalMilestones":1,"totalGrowthRecords":0,"totalPhotos":0}""",
+            "data/logs.json" to "[]",
+            "data/routines.json" to "[]",
+            "data/milestones.json" to """[{"id":1,"photoPaths":"photo-1"}]""",
+            "data/growth_records.json" to "[]",
+            "data/photos_index.json" to "[]",
+        )
+        fun inspect(files: Map<String, String>): com.example.service.LegacyBackupSummary {
+            val bytes = ByteArrayOutputStream()
+            ZipOutputStream(bytes).use { zip ->
+                files.forEach { (name, value) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(value.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+            return LegacyBackupInspector.inspect(bytes.toByteArray().inputStream(), scratch.root)
+        }
+        assertEquals(1, inspect(entries).missingPhotoFiles)
+        // Historical text-only exports need not resolve obsolete photo paths.
+        val lightWithLegacyPath = entries + (
+            "manifest.json" to entries.getValue("manifest.json").replace("\"type\":\"full\"", "\"type\":\"light\"")
+        ) + ("data/milestones.json" to """[{"id":1,"photoPaths":"../outside"}]""")
+        val lightSummary = inspect(lightWithLegacyPath)
+        assertFalse(lightSummary.full)
+        assertEquals(1, lightSummary.milestones)
+        assertEquals(0, lightSummary.missingPhotoFiles)
+        val present = inspect(entries + ("photos/photo-1.jpg" to "fixture"))
+        assertEquals(1, present.photoFilesPresent)
+        assertEquals(0, present.missingPhotoFiles)
+        for (invalid in listOf(
+                entries + ("photos/not-referenced.jpg" to "fixture"),
+                entries + ("data/milestones.json" to """[{"id":1,"photoPaths":"../outside"}]""")
+        )) {
+            try {
+                inspect(invalid)
+                fail("Unsafe or unrelated photo reference must not be accepted")
+            } catch (e: BackupPreviewException) {
+                assertEquals(BackupPreviewProblem.DAMAGED, e.problem)
+            }
+        }
+        assertTrue(scratch.root.listFiles()!!.isEmpty())
     }
 
     @Test
