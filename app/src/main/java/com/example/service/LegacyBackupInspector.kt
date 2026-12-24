@@ -10,6 +10,10 @@ import java.util.zip.CRC32
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
+/** Legacy Milestone.photoPaths uses comma-separated local photo keys. */
+internal fun milestonePhotoKeys(value: String): List<String> =
+    value.split(',').map(String::trim).filter(String::isNotEmpty)
+
 /** Inventory of a legacy export, not an integrity receipt or a restore authorization. */
 internal data class LegacyBackupSummary(
     val full: Boolean,
@@ -100,7 +104,7 @@ internal object LegacyBackupInspector {
             val seen = mutableSetOf<String>()
             val files = mutableSetOf<String>()
             val counts = mutableMapOf<String, Int>()
-            val photoIndex = mutableSetOf<String>()
+            val photoReferences = mutableSetOf<String>()
             var total = 0L
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
@@ -137,7 +141,18 @@ internal object LegacyBackupInspector {
                                     ?: fail(BackupPreviewProblem.DAMAGED)
                                 val path = "photos/$key.jpg"
                                 if (!photoPath.matches(path)) fail(BackupPreviewProblem.DAMAGED)
-                                photoIndex.add(path)
+                                photoReferences.add(path)
+                            } else if (full && name == "data/milestones.json") {
+                                val value = if (row.has("photoPaths")) {
+                                    row.opt("photoPaths") as? String ?: fail(BackupPreviewProblem.DAMAGED)
+                                } else {
+                                    ""
+                                }
+                                for (key in milestonePhotoKeys(value)) {
+                                    val path = "photos/$key.jpg"
+                                    if (!photoPath.matches(path)) fail(BackupPreviewProblem.DAMAGED)
+                                    photoReferences.add(path)
+                                }
                             }
                         }
                         counts[name] = records.length()
@@ -152,7 +167,7 @@ internal object LegacyBackupInspector {
                     }
                 }
             }
-            if (counts.keys != arrays.keys || !photoIndex.containsAll(files)) {
+            if (counts.keys != arrays.keys || !photoReferences.containsAll(files)) {
                 fail(BackupPreviewProblem.DAMAGED)
             }
             // Optional in newly exported legacy-format archives. A declaration may
@@ -167,7 +182,7 @@ internal object LegacyBackupInspector {
                 for (i in 0 until keys.length()) {
                     val key = keys.opt(i) as? String ?: fail(BackupPreviewProblem.DAMAGED)
                     val path = "photos/$key.jpg"
-                    if (key !in bundledPhotoKeys || path !in photoIndex ||
+                    if (key !in bundledPhotoKeys || path !in photoReferences ||
                         path in files || !bundled.add(path)
                     ) {
                         fail(BackupPreviewProblem.DAMAGED)
@@ -184,7 +199,7 @@ internal object LegacyBackupInspector {
                 photosIndexed = counts.getValue("data/photos_index.json"),
                 photoFilesPresent = files.size,
                 bundledWithoutFile = bundled.size,
-                missingPhotoFiles = if (full) (photoIndex - files - bundled).size else 0,
+                missingPhotoFiles = if (full) (photoReferences - files - bundled).size else 0,
             )
         }
 

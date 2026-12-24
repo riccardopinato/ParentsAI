@@ -336,6 +336,124 @@ class BackupExportTest {
     }
 
     @Test
+    fun missingMilestoneOnlyOriginalRejectsFullWithoutAffectingLightExport() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()
+        try {
+            val dao = db.babyDao()
+            val missing = "missing-${UUID.randomUUID()}"
+            dao.insertMilestone(Milestone(id = 1L, title = "Fixture", description = null,
+                timestamp = 1000L, category = "MOTORIO", photoPaths = missing))
+            val light = BackupService.createBackup(context, dao, "Fixture", false)
+            try {
+                val summary = light.inputStream().use { LegacyBackupInspector.inspect(it, scratch.root) }
+                assertFalse(summary.full)
+                assertEquals(1, summary.milestones)
+                assertEquals(0, summary.photoFilesPresent)
+                val before = light.parentFile!!.list()!!.toSet()
+                val original = light.readBytes()
+                try {
+                    BackupService.createBackup(context, dao, "Fixture", true)
+                    fail("Missing milestone-only original must not produce a full backup")
+                } catch (_: IOException) {
+                    assertEquals(before, light.parentFile!!.list()!!.toSet())
+                    assertArrayEquals(original, light.readBytes())
+                    assertEquals(missing, dao.getAllMilestones().single().photoPaths)
+                }
+            } finally {
+                light.delete()
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun fullExportRejectsMilestoneReferenceToSiblingSymlink() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()
+        val photoDir = File(context.filesDir, "photos").apply { mkdirs() }
+        val unrelatedFile = File(photoDir, "fixture-${UUID.randomUUID()}.jpg")
+        val key = "fixture-${UUID.randomUUID()}"
+        val link = File(photoDir, "$key.jpg")
+        val bytes = byteArrayOf(7, 8, 9)
+        unrelatedFile.writeBytes(bytes)
+        try {
+            java.nio.file.Files.createSymbolicLink(link.toPath(), unrelatedFile.toPath())
+            val dao = db.babyDao()
+            dao.insertMilestone(Milestone(id = 1L, title = "Fixture", description = null,
+                timestamp = 1000L, category = "MOTORIO", photoPaths = key))
+            val light = BackupService.createBackup(context, dao, "Fixture", false)
+            try {
+                val before = light.parentFile!!.list()!!.toSet()
+                val original = light.readBytes()
+                try {
+                    BackupService.createBackup(context, dao, "Fixture", true)
+                    fail("A link must not substitute a different private photo")
+                } catch (_: IOException) {
+                    assertEquals(before, light.parentFile!!.list()!!.toSet())
+                    assertArrayEquals(original, light.readBytes())
+                    assertArrayEquals(bytes, unrelatedFile.readBytes())
+                    assertTrue(java.nio.file.Files.isSymbolicLink(link.toPath()))
+                }
+            } finally {
+                light.delete()
+            }
+        } finally {
+            link.delete()
+            unrelatedFile.delete()
+            db.close()
+        }
+    }
+
+    @Test
+    fun legacyFullPreviewReportsMissingMilestoneFilesAndRejectsUnreferencedFiles() {
+        val entries = mapOf(
+            "manifest.json" to """{"app":"GenitoriAI","version":"1.0.0","type":"full","totalLogs":0,"totalRoutines":0,"totalMilestones":1,"totalGrowthRecords":0,"totalPhotos":0}""",
+            "data/logs.json" to "[]",
+            "data/routines.json" to "[]",
+            "data/milestones.json" to """[{"id":1,"photoPaths":"photo-1"}]""",
+            "data/growth_records.json" to "[]",
+            "data/photos_index.json" to "[]",
+        )
+        fun inspect(files: Map<String, String>): com.example.service.LegacyBackupSummary {
+            val bytes = ByteArrayOutputStream()
+            ZipOutputStream(bytes).use { zip ->
+                files.forEach { (name, value) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(value.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+            return LegacyBackupInspector.inspect(bytes.toByteArray().inputStream(), scratch.root)
+        }
+        assertEquals(1, inspect(entries).missingPhotoFiles)
+        // Historical text-only exports need not resolve obsolete photo paths.
+        val lightWithLegacyPath = entries + (
+            "manifest.json" to entries.getValue("manifest.json").replace("\"type\":\"full\"", "\"type\":\"light\"")
+        ) + ("data/milestones.json" to """[{"id":1,"photoPaths":"../outside"}]""")
+        val lightSummary = inspect(lightWithLegacyPath)
+        assertFalse(lightSummary.full)
+        assertEquals(1, lightSummary.milestones)
+        assertEquals(0, lightSummary.missingPhotoFiles)
+        val present = inspect(entries + ("photos/photo-1.jpg" to "fixture"))
+        assertEquals(1, present.photoFilesPresent)
+        assertEquals(0, present.missingPhotoFiles)
+        for (invalid in listOf(
+                entries + ("photos/not-referenced.jpg" to "fixture"),
+                entries + ("data/milestones.json" to """[{"id":1,"photoPaths":"../outside"}]""")
+        )) {
+            try {
+                inspect(invalid)
+                fail("Unsafe or unrelated photo reference must not be accepted")
+            } catch (e: BackupPreviewException) {
+                assertEquals(BackupPreviewProblem.DAMAGED, e.problem)
+            }
+        }
+        assertTrue(scratch.root.listFiles()!!.isEmpty())
+    }
+
+    @Test
     fun missingPhotoDoesNotLeavePartialArchiveOrOverwriteExistingExport() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()

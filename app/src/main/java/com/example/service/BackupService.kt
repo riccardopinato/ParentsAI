@@ -69,10 +69,32 @@ object BackupService {
         if (photos.any { !photoKey.matches(it.localPath) }) {
             throw IOException("Indice delle foto non valido.")
         }
-        val photosDir = File(context.filesDir, "photos").canonicalFile
-        val uniquePhotoKeys = photos.map { it.localPath }.distinct()
+        // A retained milestone photo can outlive its final album index row.
+        // Full export follows both references without inventing photo rows.
+        val milestoneKeys = if (includePhotos) milestones.flatMap { milestonePhotoKeys(it.photoPaths) } else emptyList()
+        val uniquePhotoKeys = (photos.map { it.localPath } + milestoneKeys).distinct()
+        if (includePhotos && uniquePhotoKeys.any { !photoKey.matches(it) }) {
+            throw IOException("Riferimento foto dei ricordi non valido.")
+        }
+        val filesRoot = context.filesDir.canonicalFile
+        val photosDir = File(filesRoot, "photos")
+        val photoNames = if (includePhotos && uniquePhotoKeys.isNotEmpty()) {
+            if (photosDir.canonicalFile != photosDir) {
+                throw IOException("Cartella foto non valida.")
+            }
+            if (photosDir.isDirectory) {
+                photosDir.list()?.toSet() ?: throw IOException("Cartella foto non leggibile.")
+            } else {
+                // A dangling link or an unexpected file is not proof of absence.
+                val rootNames = filesRoot.list() ?: throw IOException("Cartella dati non leggibile.")
+                if ("photos" in rootNames) throw IOException("Cartella foto non valida.")
+                emptySet()
+            }
+        } else {
+            emptySet()
+        }
         val bundledWithoutFile = if (includePhotos) {
-            uniquePhotoKeys.filter { it in bundledPhotoKeys && !File(photosDir, "$it.jpg").exists() }.toSet()
+            uniquePhotoKeys.filter { it in bundledPhotoKeys && "$it.jpg" !in photoNames }.toSet()
         } else {
             emptySet()
         }
@@ -202,12 +224,12 @@ object BackupService {
                 }
                 addTextToZip(zos, "data/photos_index.json", photosArr.toString(2))
 
-                // 9. Raw Photos. Full exports must not silently omit indexed files.
+                // 9. Raw Photos. Full exports must preserve album and milestone references.
                 if (includePhotos) {
                     uniquePhotoKeys.filterNot { it in bundledWithoutFile }.forEach { localPath ->
                         coroutine.ensureActive()
                         val photoFile = File(photosDir, "$localPath.jpg")
-                        if (photoFile.canonicalFile.parentFile != photosDir ||
+                        if (photoFile.canonicalFile != photoFile ||
                             !photoFile.isFile || photoFile.length() == 0L
                         ) {
                             throw IOException("Una foto è mancante o illeggibile. Puoi esportare i soli dati di testo.")
@@ -233,9 +255,9 @@ object BackupService {
                       - data/milestones.json    -> Ricordi e pietre miliari
                       - data/growth_records.json -> Storico misure di crescita
                       - data/photos_index.json  -> Indice delle foto
-                      - photos/                 -> Foto originali (se incluse)
+                      - photos/                 -> Foto originali di album e ricordi (se incluse)
 
-                    I riferimenti alle immagini dimostrative integrate nell’app sono conservati nell’indice.
+                    I riferimenti alle immagini dimostrative integrate nell’app sono conservati nei ricordi o nell’indice.
                     Se non esiste un file locale, i relativi nomi compaiono in bundledPhotoKeysWithoutFile:
                     non sono fotografie personali e non sono creati file sostitutivi.
                     Il controllo dello ZIP nell’app è disponibile entro i limiti di dimensione e numero di file.
