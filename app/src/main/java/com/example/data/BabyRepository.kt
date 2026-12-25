@@ -19,6 +19,9 @@ class BabyRepository(private val babyDao: BabyDao) {
         babyDao.insertBabyProfile(profile)
     }
 
+    suspend fun insertInitialProfile(profile: BabyProfile): Boolean =
+        babyDao.insertInitialProfile(profile) != -1L
+
     suspend fun insertLog(entry: LogEntry) {
         babyDao.insertLog(entry)
     }

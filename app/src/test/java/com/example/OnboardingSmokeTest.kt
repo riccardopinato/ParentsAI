@@ -76,4 +76,38 @@ class OnboardingSmokeTest {
         }
     }
 
+    @Test
+    fun failedProfileLoadOffersRetryInsteadOfOnboarding() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(app, BabyDatabase::class.java).build()
+        val dao = db.babyDao()
+        runBlocking {
+            dao.insertBabyProfile(BabyProfile(name = "Synthetic", birthDateTimestamp = 1000L, feedingType = "MIXED"))
+        }
+        var reads = 0
+        val failing = object : BabyDao by dao {
+            override fun getBabyProfileFlow(): Flow<BabyProfile?> = flow {
+                if (++reads == 1) throw IOException("synthetic read failure")
+                emitAll(dao.getBabyProfileFlow())
+            }
+        }
+        val model = BabyViewModel(app, BabyRepository(failing))
+        try {
+            composeTestRule.setContent { MyApplicationTheme { MainScreen(viewModel = model) } }
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                composeTestRule.onAllNodesWithTag("profile_retry_button").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag("onboarding_continue_button").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("profile_retry_button").performClick()
+            composeTestRule.waitUntil(timeoutMillis = 5000) {
+                composeTestRule.onAllNodesWithTag("bottom_nav_bar").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag("profile_retry_button").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("onboarding_continue_button").assertDoesNotExist()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
+
 }

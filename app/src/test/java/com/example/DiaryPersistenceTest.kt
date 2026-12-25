@@ -5,13 +5,21 @@ import android.content.Context
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.BabyDao
 import com.example.data.BabyDatabase
 import com.example.data.BabyProfile
 import com.example.data.BabyRepository
 import com.example.viewmodel.BabyViewModel
+import com.example.viewmodel.ProfileLoadState
+import java.io.IOException
 import com.example.data.LogEntry
 import com.example.data.Milestone
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -347,6 +355,96 @@ class DiaryPersistenceTest {
                 }
             }
         } finally { context.deleteDatabase(name) }
+    }
+
+
+    @Test
+    fun initialProfileNeverReplacesExistingProfileAndOnlyOneConcurrentCreateWins() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "initial-profile-${UUID.randomUUID()}"
+        val first = BabyProfile(id = 1, name = "Synthetic one", birthDateTimestamp = 1000L, feedingType = "MIXED", isMale = true)
+        val second = first.copy(name = "Synthetic two", isMale = false, feedingType = "FORMULA")
+        try {
+            var winner: BabyProfile? = null
+            withDatabase(context, name) { db ->
+                runBlocking {
+                    val dao = db.babyDao()
+                    val repo = BabyRepository(dao)
+                    val results = listOf(
+                        async(Dispatchers.IO) { repo.insertInitialProfile(first) },
+                        async(Dispatchers.IO) { repo.insertInitialProfile(second) },
+                    ).awaitAll()
+                    assertEquals(1, results.count { it })
+                    winner = if (results[0]) first else second
+                    assertEquals(winner, dao.getBabyProfile())
+                    assertEquals(false, repo.insertInitialProfile(first.copy(name = "Stale onboarding")))
+                    assertEquals(winner, dao.getBabyProfile())
+                }
+            }
+            withDatabase(context, name) { db ->
+                runBlocking { assertEquals(winner, db.babyDao().getBabyProfile()) }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
+    fun onboardingDoubleSubmitAndFailedWriteDoNotLoseRetryOrOverwrite() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val name = "onboarding-submit-${UUID.randomUUID()}"
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val db = Room.databaseBuilder(app, BabyDatabase::class.java, name).build()
+            val dao = db.babyDao()
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var inserts = 0
+            val failing = object : BabyDao by dao {
+                override suspend fun insertInitialProfile(profile: BabyProfile): Long {
+                    inserts++
+                    if (inserts == 1) {
+                        entered.complete(Unit)
+                        release.await()
+                        throw IOException("synthetic write failure")
+                    }
+                    return dao.insertInitialProfile(profile)
+                }
+            }
+            val model = BabyViewModel(app, BabyRepository(failing))
+            val subscription = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                model.profileLoadState.collect { }
+            }
+            try {
+                model.profileLoadState.first { it is ProfileLoadState.Ready }
+                val pending = checkNotNull(model.completeOnboarding("Synthetic", 1000L, true, "MIXED"))
+                entered.await()
+                assertTrue(model.onboardingSaving.value)
+                assertNull(model.completeOnboarding("Duplicate", 1001L, false, "FORMULA"))
+                assertEquals(1, inserts)
+                release.complete(Unit)
+                pending.join()
+                assertEquals(false, model.onboardingSaving.value)
+                assertTrue(model.onboardingError.value)
+                assertNull(dao.getBabyProfile())
+                checkNotNull(model.completeOnboarding("Synthetic", 1000L, true, "MIXED")).join()
+                val ready = model.profileLoadState.first {
+                    it is ProfileLoadState.Ready && it.profile != null
+                } as ProfileLoadState.Ready
+                assertEquals("Synthetic", ready.profile?.name)
+                assertEquals(2, inserts)
+                assertEquals(false, model.onboardingSaving.value)
+                assertEquals(false, model.onboardingError.value)
+                assertNull(model.completeOnboarding("Late duplicate", 1001L, false, "FORMULA"))
+                assertEquals(ready.profile, dao.getBabyProfile())
+            } finally {
+                release.complete(Unit)
+                subscription.cancel()
+                model.viewModelScope.cancel()
+                db.close()
+            }
+        } finally {
+            Dispatchers.resetMain()
+            app.deleteDatabase(name)
+        }
     }
 
     private fun otherTimer(id: Long): LogEntry =

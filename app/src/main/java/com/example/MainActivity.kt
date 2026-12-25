@@ -69,6 +69,7 @@ import com.example.ui.AiChatBottomSheet
 import com.example.ui.AiUnavailableNotice
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.BabyViewModel
+import com.example.viewmodel.ProfileLoadState
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
@@ -108,7 +109,30 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
     var currentTab by remember { mutableStateOf(HomeTab.DASHBOARD) }
     var currentSubScreen by remember { mutableStateOf(SubScreen.NONE) }
 
-    val babyProfile by viewModel.babyProfile.collectAsStateWithLifecycle()
+    val profileLoadState by viewModel.profileLoadState.collectAsStateWithLifecycle()
+    val babyProfile = (profileLoadState as? ProfileLoadState.Ready)?.profile
+    if (profileLoadState !is ProfileLoadState.Ready) {
+        Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                if (profileLoadState == ProfileLoadState.Loading) {
+                    CircularProgressIndicator()
+                    Text(stringResource(R.string.profile_loading), Modifier.padding(top = 12.dp))
+                } else {
+                    Text(stringResource(R.string.profile_load_failed))
+                    Button(
+                        onClick = viewModel::retryProfileLoad,
+                        modifier = Modifier.testTag("profile_retry_button")
+                    ) {
+                        Text(stringResource(R.string.profile_retry))
+                    }
+                }
+            }
+        }
+        return
+    }
     val logEntries by viewModel.logEntries.collectAsStateWithLifecycle()
     val routineItems by viewModel.routineItems.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
@@ -129,7 +153,11 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
     var showAiChatSheet by remember { mutableStateOf(false) }
 
     if (babyProfile == null) {
+        val saving by viewModel.onboardingSaving.collectAsStateWithLifecycle()
+        val saveError by viewModel.onboardingError.collectAsStateWithLifecycle()
         com.example.ui.OnboardingScreen(
+            saving = saving,
+            saveError = saveError,
             onComplete = { name, bDateMs, isMale, feedingType ->
                 viewModel.completeOnboarding(name, bDateMs, isMale, feedingType)
             }

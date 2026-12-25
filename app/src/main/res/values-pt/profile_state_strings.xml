@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_load_failed">Não foi possível ler o perfil. Tente novamente.</string>
+    <string name="profile_retry">Tentar novamente</string>
+    <string name="profile_save_unconfirmed">Gravação não confirmada. Tente novamente.</string>
+    <string name="profile_saving">A guardar…</string>
+    <string name="profile_loading">A ler o perfil…</string>
+</resources>
