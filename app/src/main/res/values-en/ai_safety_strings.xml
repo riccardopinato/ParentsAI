@@ -1,0 +1,11 @@
+<resources>
+    <string name="ai_unavailable_tab">AI inactive</string>
+    <string name="ai_unavailable_title">AI assistant unavailable</string>
+    <string name="ai_unavailable_body">AI analyses are not available in this version. You can record events, follow your manual routine and view the history. For health concerns, contact a pediatrician.</string>
+    <string name="ai_unavailable_short">AI advice is inactive. Keep recording events in the diary.</string>
+    <string name="ai_unavailable_close">Close</string>
+    <string name="sleep_timer_active">TIMER ACTIVE</string>
+    <string name="sleep_timer_inactive">No sleep timer running</string>
+    <string name="sleep_timer_manual_hint">Start the timer from quick logging when needed.</string>
+    <string name="manual_record_label">Manual record</string>
+</resources>

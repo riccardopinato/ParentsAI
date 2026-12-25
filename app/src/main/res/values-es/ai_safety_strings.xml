@@ -1,0 +1,11 @@
+<resources>
+    <string name="ai_unavailable_tab">IA inactiva</string>
+    <string name="ai_unavailable_title">Asistente de IA no disponible</string>
+    <string name="ai_unavailable_body">Los análisis de IA no están disponibles en esta versión. Puedes registrar eventos, seguir la rutina manual y consultar el historial. Si tienes dudas sobre la salud, consulta con el pediatra.</string>
+    <string name="ai_unavailable_short">Los consejos de IA no están activos. Sigue registrando eventos en el diario.</string>
+    <string name="ai_unavailable_close">Cerrar</string>
+    <string name="sleep_timer_active">TEMPORIZADOR ACTIVO</string>
+    <string name="sleep_timer_inactive">No hay un temporizador de sueño en curso</string>
+    <string name="sleep_timer_manual_hint">Inicia el temporizador desde el registro rápido cuando lo necesites.</string>
+    <string name="manual_record_label">Registro manual</string>
+</resources>

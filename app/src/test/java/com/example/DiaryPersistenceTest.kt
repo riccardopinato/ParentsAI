@@ -10,6 +10,7 @@ import com.example.data.BabyProfile
 import com.example.data.BabyRepository
 import com.example.viewmodel.BabyViewModel
 import com.example.data.LogEntry
+import com.example.data.Milestone
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -193,6 +194,72 @@ class DiaryPersistenceTest {
             database.close()
             application.deleteDatabase(name)
         }
+    }
+
+    @Test
+    fun staleMilestoneCannotOverwriteNewerMemoryOrReviveDeletedRow() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "milestone-stale-${UUID.randomUUID()}"
+        val stored = Milestone(
+            id = 1, title = "Synthetic memory", description = "Original note", timestamp = 60_000L,
+            category = "MOTORIO", photoPaths = "import_0123456789abcdef0123456789abcdef",
+            weightKg = 3.0, heightCm = 45.0, isAiSuggested = true,
+        )
+        val unrelated = stored.copy(id = 2, title = "Unrelated")
+        val edited = stored.copy(title = "Current note", description = "Updated", timestamp = 120_000L,
+            category = "SOCIALE", photoPaths = "", weightKg = null, heightCm = null, isAiSuggested = false)
+        val current = stored.copy(title = edited.title, description = edited.description,
+            category = edited.category, timestamp = edited.timestamp)
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    dao.insertMilestone(stored)
+                    dao.insertMilestone(unrelated)
+                    assertTrue(dao.saveExistingMilestone(stored, edited))
+                    assertEquals(current, dao.getMilestone(stored.id))
+                    // An open dialog still holds the old complete row.
+                    assertEquals(false, dao.saveExistingMilestone(stored, stored.copy(title = "Stale edit")))
+                    assertEquals(false, dao.deleteExistingMilestone(stored))
+                    assertEquals(current, dao.getMilestone(stored.id))
+                    assertEquals(unrelated, dao.getMilestone(unrelated.id))
+                    assertEquals(false, dao.saveExistingMilestone(current, current.copy(id = unrelated.id)))
+                    assertTrue(dao.deleteExistingMilestone(current))
+                    assertEquals(false, dao.saveExistingMilestone(current, current.copy(title = "Resurrected")))
+                    assertEquals(false, dao.deleteExistingMilestone(current))
+                    assertNull(dao.getMilestone(stored.id))
+                }
+            }
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    assertEquals(listOf(unrelated), database.babyDao().getAllMilestones())
+                }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
+    fun concurrentMilestoneWritersWithSameDisplayedRowAllowOnlyOneMutation() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "milestone-concurrent-${UUID.randomUUID()}"
+        val stored = Milestone(
+            id = 1, title = "Synthetic", description = null, timestamp = 60_000L, category = "MOTORIO",
+        )
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    dao.insertMilestone(stored)
+                    val outcomes = listOf(
+                        async(Dispatchers.IO) { dao.saveExistingMilestone(stored, stored.copy(title = "Updated")) },
+                        async(Dispatchers.IO) { dao.deleteExistingMilestone(stored) },
+                    ).awaitAll()
+                    assertEquals(1, outcomes.count { it })
+                    if (outcomes[0]) assertEquals(stored.copy(title = "Updated"), dao.getMilestone(stored.id))
+                    else assertNull(dao.getMilestone(stored.id))
+                }
+            }
+        } finally { context.deleteDatabase(name) }
     }
 
     @Test

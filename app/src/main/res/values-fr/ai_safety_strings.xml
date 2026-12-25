@@ -1,0 +1,11 @@
+<resources>
+    <string name="ai_unavailable_tab">IA inactive</string>
+    <string name="ai_unavailable_title">Assistant IA indisponible</string>
+    <string name="ai_unavailable_body">Les analyses IA ne sont pas disponibles dans cette version. Vous pouvez enregistrer des événements, suivre votre routine manuelle et consulter l’historique. Pour toute question de santé, consultez le pédiatre.</string>
+    <string name="ai_unavailable_short">Les conseils IA sont inactifs. Continuez à enregistrer les événements dans le journal.</string>
+    <string name="ai_unavailable_close">Fermer</string>
+    <string name="sleep_timer_active">MINUTEUR ACTIF</string>
+    <string name="sleep_timer_inactive">Aucun minuteur de sommeil en cours</string>
+    <string name="sleep_timer_manual_hint">Lancez le minuteur depuis la saisie rapide si nécessaire.</string>
+    <string name="manual_record_label">Enregistrement manuel</string>
+</resources>

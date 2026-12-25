@@ -106,8 +106,34 @@ interface BabyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMilestone(milestone: Milestone)
 
+    @Query("SELECT * FROM milestones WHERE id = :id")
+    suspend fun getMilestone(id: Long): Milestone?
+
+    @Update
+    suspend fun updateMilestone(milestone: Milestone): Int
+
     @Query("DELETE FROM milestones WHERE id = :id")
-    suspend fun deleteMilestoneById(id: Long)
+    suspend fun deleteMilestoneById(id: Long): Int
+
+    /** Compare the displayed row before saving; never insert or revive a deleted memory. */
+    @Transaction
+    suspend fun saveExistingMilestone(expected: Milestone, edited: Milestone): Boolean {
+        if (expected.id <= 0 || edited.id != expected.id || getMilestone(expected.id) != expected) return false
+        // Only these four fields are editable in the detail dialog. Historical
+        // photo references, measurements and origin remain exactly as stored.
+        return updateMilestone(expected.copy(
+            title = edited.title,
+            description = edited.description,
+            category = edited.category,
+            timestamp = edited.timestamp,
+        )) == 1
+    }
+
+    @Transaction
+    suspend fun deleteExistingMilestone(expected: Milestone): Boolean {
+        if (expected.id <= 0 || getMilestone(expected.id) != expected) return false
+        return deleteMilestoneById(expected.id) == 1
+    }
 
     @Query("DELETE FROM milestones")
     suspend fun clearAllMilestones()

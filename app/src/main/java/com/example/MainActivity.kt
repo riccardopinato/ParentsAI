@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +48,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.data.BabyProfile
 import com.example.data.GenitoriAiResult
+import com.example.data.GeminiClient
 import com.example.data.LogEntry
 import com.example.data.RoutineItem
 import com.example.data.manualRoutineTypes
@@ -64,6 +66,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.theme.*
 import com.example.ui.AiChatBottomSheet
+import com.example.ui.AiUnavailableNotice
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.BabyViewModel
 import java.io.ByteArrayOutputStream
@@ -208,21 +211,24 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // AI Chat Button
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape)
-                            .clickable { showAiChatSheet = true }
-                            .testTag("ai_chat_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Chiedi a GenitoriAI",
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    if (GeminiClient.enabled) {
+                        // AI Chat Button
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(MaterialTheme.colorScheme.tertiaryContainer, shape = CircleShape)
+                                .clickable { showAiChatSheet = true }
+                                .testTag("ai_chat_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "Chiedi a GenitoriAI",
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
                     }
 
                     // Notification Button
@@ -283,8 +289,8 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                 NavigationBarItem(
                     selected = currentTab == HomeTab.COPILOTA,
                     onClick = { currentTab = HomeTab.COPILOTA },
-                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = "Copilota AI") },
-                    label = { Text("Copilota AI") },
+                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                    label = { Text(if (GeminiClient.enabled) "Copilota AI" else stringResource(R.string.ai_unavailable_tab)) },
                     modifier = Modifier.testTag("nav_copilota")
                 )
                 NavigationBarItem(
@@ -323,11 +329,13 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                                 photoEntries = photoEntries,
                                 onAddLogClick = { showAddLogDialog = it },
                                 onNavigateToCopilot = { tool ->
-                                    selectedToolInCopilota = tool
-                                    currentTab = HomeTab.COPILOTA
+                                    if (GeminiClient.enabled) {
+                                        selectedToolInCopilota = tool
+                                        currentTab = HomeTab.COPILOTA
+                                    }
                                 },
                                 onNavigateToSubScreen = { currentSubScreen = it },
-                                onAskQuestionClick = { showAiChatSheet = true },
+                                onAskQuestionClick = { if (GeminiClient.enabled) showAiChatSheet = true },
                                 viewModel = viewModel
                             )
                             SubScreen.GROWTH -> com.example.ui.GrowthScreen(
@@ -342,7 +350,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                                 onBackClick = { currentSubScreen = SubScreen.NONE },
                                 onAddMilestone = { t, d, c, ts, p, isSugg -> viewModel.addMilestone(t, d, c, ts, p, null, null, isSugg) },
                                 onDeleteMilestone = { viewModel.deleteMilestone(it) },
-                                onUpdateMilestone = { viewModel.updateMilestone(it) }
+                                onUpdateMilestone = { expected, edited -> viewModel.updateMilestone(expected, edited) }
                             )
                             SubScreen.PHOTO_BOOK -> com.example.ui.PhotoBookScreen(
                                 photos = photoEntries,
@@ -463,7 +471,6 @@ fun ActiveTrackerCard(
     onWakeUp: (Long) -> Unit
 ) {
     val activeSleep = logs.currentSleepTimer()
-    val lastSleep = activeSleep ?: logs.firstOrNull { it.type == "SLEEP" }
     val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     var elapsedMs by remember { mutableStateOf(0L) }
@@ -477,8 +484,8 @@ fun ActiveTrackerCard(
         }
     }
 
-    val startTimeStr = remember(lastSleep) {
-        lastSleep?.timestamp?.let { formatter.format(Date(it)) } ?: "13:15"
+    val startTimeStr = remember(activeSleep) {
+        activeSleep?.timestamp?.let { formatter.format(Date(it)) }.orEmpty()
     }
 
     if (activeSleep != null) {
@@ -535,7 +542,7 @@ fun ActiveTrackerCard(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "CONSIGLIATO",
+                                    text = stringResource(R.string.sleep_timer_active),
                                     color = Color(0xFFE2B96F),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -610,27 +617,30 @@ fun ActiveTrackerCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    Button(
-                        onClick = onNavigateToCopilot,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE2B96F)),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFF1A1A2E),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Ottimizza routine con AI",
-                            color = Color(0xFF1A1A2E),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (GeminiClient.enabled) {
+                        Button(
+                            onClick = onNavigateToCopilot,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE2B96F)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color(0xFF1A1A2E),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Ottimizza routine con AI",
+                                color = Color(0xFF1A1A2E),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
                     }
 
                     OutlinedButton(
@@ -669,72 +679,17 @@ fun ActiveTrackerCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), shape = RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "CONSIGLIATO",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                        }
-                        Text(
-                            text = "Previsto: 13:15",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "PROSSIMO SONNO CONSIGLIATO",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "01:42:00",
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Light,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    Button(
-                        onClick = onNavigateToCopilot,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Ottimizza routine con AI",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.sleep_timer_inactive),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.sleep_timer_manual_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -835,7 +790,7 @@ fun DashboardGrid(logs: List<LogEntry>, onAddLogClick: (String) -> Unit) {
                     Text("✨", fontSize = 24.sp)
                     Text("Pannolino", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                     Text("Ultimo: $lastDiaperStr", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Analisi visiva OK", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.manual_record_label), fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -844,6 +799,7 @@ fun DashboardGrid(logs: List<LogEntry>, onAddLogClick: (String) -> Unit) {
 
 @Composable
 fun GenitoriAiInsightCard(profile: BabyProfile?, insight: String, onNavigateToCopilot: () -> Unit) {
+    if (!GeminiClient.enabled) return
     val babyName = profile?.name ?: "Il tuo bambino"
     val primaryColor = MaterialTheme.colorScheme.primary
     Card(
@@ -932,14 +888,14 @@ fun GenitoriAiInsightCard(profile: BabyProfile?, insight: String, onNavigateToCo
                         ) {
                             Text("🔍", fontSize = 11.sp)
                             Text(
-                                text = "Analisi del Pianto attiva",
+                                text = "Osservazioni del diario",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Text(
-                            text = "Pronto ad analizzare se dovesse svegliarsi agitato o emettere suoni insoliti.",
+                            text = "Le osservazioni registrate non sono diagnosi o valutazioni pediatriche.",
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1035,13 +991,15 @@ fun RoutineTimeline(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = "Ottimizza",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { onOptimizeClick() }
-            )
+            if (GeminiClient.enabled) {
+                Text(
+                    text = "Ottimizza",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { onOptimizeClick() }
+                )
+            }
         }
 
         Text("Orari indicativi, da adattare alla giornata. Non sono prescrizioni.",
@@ -1563,7 +1521,9 @@ fun DashboardTab(
 
         // 10. GenitoriAI Insight Card
         item {
-            GenitoriAiInsightCard(profile = profile, insight = patternInsight, onNavigateToCopilot = { onNavigateToCopilot("CRY") })
+            if (GeminiClient.enabled) {
+                GenitoriAiInsightCard(profile = profile, insight = patternInsight, onNavigateToCopilot = { onNavigateToCopilot("CRY") })
+            }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -1889,7 +1849,7 @@ fun DailyAdviceCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = "Consiglio del giorno",
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1899,7 +1859,7 @@ fun DailyAdviceCard(
 
                 Column(modifier = Modifier.weight(1.0f)) {
                     Text(
-                        text = "Consiglio del giorno",
+                        text = if (GeminiClient.enabled) "Consiglio del giorno" else stringResource(R.string.ai_unavailable_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1908,33 +1868,35 @@ fun DailyAdviceCard(
                     Spacer(modifier = Modifier.height(6.dp))
                     
                     Text(
-                        text = advice,
+                        text = if (GeminiClient.enabled) advice else stringResource(R.string.ai_unavailable_short),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         lineHeight = 20.sp
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (GeminiClient.enabled) {
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .clickable(onClick = onAskQuestionClick)
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Fai una domanda",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Fai una domanda",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clickable(onClick = onAskQuestionClick)
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Fai una domanda",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Fai una domanda",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2353,6 +2315,10 @@ fun CopilotaTab(
     onSelectedToolChange: (String?) -> Unit,
     onResetState: () -> Unit
 ) {
+    if (!GeminiClient.enabled) {
+        AiUnavailableNotice()
+        return
+    }
     if (selectedTool == null) {
         Column(
             modifier = Modifier
@@ -2367,7 +2333,7 @@ fun CopilotaTab(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Scatena la potenza dell'AI per comprendere istantaneamente i bisogni del tuo bambino.",
+                text = "Strumenti informativi sperimentali, non sostituiscono il pediatra.",
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
@@ -2378,7 +2344,7 @@ fun CopilotaTab(
 
             AiToolCard(
                 title = "Chiedi all'Assistente 💬",
-                description = "Fai qualsiasi domanda sull'accudimento, svezzamento o sonno del tuo bambino e ricevi consigli scientifici ed empatici.",
+                description = "Domande generali sull'accudimento, senza diagnosi o indicazioni mediche.",
                 color = MaterialTheme.colorScheme.primary,
                 onClick = { onSelectedToolChange("ASK_AI") }
             )
@@ -2387,7 +2353,7 @@ fun CopilotaTab(
 
             AiToolCard(
                 title = "Analisi del Pianto 🗣️",
-                description = "Registra il pianto e incrocia i dati temporali di pappa e nanna per trovare la causa primaria.",
+                description = "Registra osservazioni sul pianto e i relativi eventi del diario.",
                 color = MaterialTheme.colorScheme.secondary,
                 onClick = { onSelectedToolChange("CRY") }
             )
@@ -2396,7 +2362,7 @@ fun CopilotaTab(
 
             AiToolCard(
                 title = "Analisi del Pannolino 💩",
-                description = "Analizza colore e consistenza tramite l'analisi visiva AI per scovare possibili anomalie pediatriche.",
+                description = "Registra osservazioni; non rileva o esclude anomalie pediatriche.",
                 color = MaterialTheme.colorScheme.tertiary,
                 onClick = { onSelectedToolChange("DIAPER") }
             )
@@ -2405,7 +2371,7 @@ fun CopilotaTab(
 
             AiToolCard(
                 title = "Ottimizzatore Routine 🕒",
-                description = "Analizza i dati degli ultimi 7 giorni per predire le routine di sonno e pappa perfette.",
+                description = "Riepiloga osservazioni degli ultimi 7 giorni, senza prescrizioni.",
                 color = MaterialTheme.colorScheme.secondary,
                 onClick = { onSelectedToolChange("ROUTINE") }
             )
@@ -2414,7 +2380,7 @@ fun CopilotaTab(
 
             AiToolCard(
                 title = "Check-up Sviluppo 🌟",
-                description = "Scatta una foto del tuo bambino per confrontare postura e cute con i benchmark dell'OMS.",
+                description = "Osservazioni relative allo sviluppo; nessun confronto diagnostico.",
                 color = MaterialTheme.colorScheme.error,
                 onClick = { onSelectedToolChange("DEVELOP") }
             )
@@ -2581,6 +2547,10 @@ fun AiToolCard(
 fun CryAnalysisInputView(
     onAnalyze: (Int, Int, Int, Int, Int, Int, String, String, String) -> Unit
 ) {
+    if (!GeminiClient.enabled) {
+        AiUnavailableNotice()
+        return
+    }
     var minUltimaPoppata by remember { mutableStateOf("120") }
     var mlPoppata by remember { mutableStateOf("130") }
     var minUltimoSonno by remember { mutableStateOf("180") }
@@ -2714,6 +2684,10 @@ fun CryAnalysisInputView(
 fun DiaperAnalysisInputView(
     onAnalyze: (String, String) -> Unit
 ) {
+    if (!GeminiClient.enabled) {
+        AiUnavailableNotice()
+        return
+    }
     val context = LocalContext.current
     var notes by remember { mutableStateOf("") }
     var selectedImageBase64 by remember { mutableStateOf<String?>(null) }
@@ -2825,10 +2799,14 @@ fun DiaperAnalysisInputView(
 fun RoutineAnalysisInputView(
     onAnalyze: () -> Unit
 ) {
+    if (!GeminiClient.enabled) {
+        AiUnavailableNotice()
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Analizza pattern sonno/alimentazione", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Text(
-            "L'AI incrocerà le registrazioni degli ultimi 7 giorni salvate nel database locale per generare una routine circadianica ottimale, calcolando finestre di sonno e pappa.",
+            "Riepilogo informativo delle registrazioni, senza suggerimenti clinici o orari prescrittivi.",
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp
@@ -2853,6 +2831,10 @@ fun RoutineAnalysisInputView(
 fun DevelopAnalysisInputView(
     onAnalyze: (String) -> Unit
 ) {
+    if (!GeminiClient.enabled) {
+        AiUnavailableNotice()
+        return
+    }
     val context = LocalContext.current
     var selectedImageBase64 by remember { mutableStateOf<String?>(null) }
     var selectedPhotoName by remember { mutableStateOf("Nessuna foto selezionata") }
@@ -2876,9 +2858,9 @@ fun DevelopAnalysisInputView(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Verifica Postura e cute con benchmark OMS", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text("Osservazioni su postura e cute", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Text(
-            "Fai una foto al tuo bambino in un momento di gioco o sdraiato sulla pancia (Tummy Time). L'AI analizzerà la postura, simmetria del collo, cute e turgore muscolare per rilevare ritardi.",
+            "Le immagini e le osservazioni non permettono di diagnosticare ritardi nello sviluppo. Per dubbi, chiedi al pediatra.",
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp
@@ -2952,12 +2934,16 @@ fun DevelopAnalysisInputView(
 fun AskAiInputView(
     onAnalyze: (String) -> Unit
 ) {
+    if (!GeminiClient.enabled) {
+        AiUnavailableNotice()
+        return
+    }
     var question by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Fai una domanda all'Assistente", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         Text(
-            "Chiedi consiglio su svezzamento, sonno, pianto o qualsiasi dubbio di accudimento. L'AI risponderà in modo personalizzato ed empatico.",
+            "Domande generali di accudimento. Per dubbi di salute, chiedi al pediatra.",
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp

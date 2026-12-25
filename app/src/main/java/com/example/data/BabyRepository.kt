@@ -68,6 +68,12 @@ class BabyRepository(private val babyDao: BabyDao) {
         babyDao.deleteMilestoneById(id)
     }
 
+    suspend fun saveExistingMilestone(expected: Milestone, edited: Milestone): Boolean =
+        babyDao.saveExistingMilestone(expected, edited)
+
+    suspend fun deleteExistingMilestone(expected: Milestone): Boolean =
+        babyDao.deleteExistingMilestone(expected)
+
     suspend fun clearAllMilestones() {
         babyDao.clearAllMilestones()
     }
