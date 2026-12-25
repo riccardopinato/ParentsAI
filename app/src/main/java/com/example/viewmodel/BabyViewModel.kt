@@ -215,7 +215,7 @@ class BabyViewModel internal constructor(
         }
     }
 
-    suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): Boolean =
+    suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): DiaryLogSaveResult =
         repository.saveExistingLog(expected, edit)
 
     fun deleteLog(id: Long) {

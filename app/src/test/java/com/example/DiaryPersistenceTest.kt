@@ -14,6 +14,7 @@ import com.example.viewmodel.ProfileLoadState
 import java.io.IOException
 import com.example.data.LogEntry
 import com.example.data.DiaryLogEdit
+import com.example.data.DiaryLogSaveResult
 import com.example.data.Milestone
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -460,9 +461,9 @@ class DiaryPersistenceTest {
             withDatabase(context, name) { db -> runBlocking {
                 val dao = db.babyDao()
                 dao.insertLog(feed); dao.insertLog(solid)
-                assertTrue(dao.saveExistingLog(feed, edit))
-                assertEquals(false, dao.saveExistingLog(feed, edit.copy(quantity = "999")))
-                assertEquals(false, dao.saveExistingLog(edited, edit.copy(quantity = "-1")))
+                assertEquals(DiaryLogSaveResult.SAVED, dao.saveExistingLog(feed, edit))
+                assertEquals(DiaryLogSaveResult.STALE_OR_DELETED, dao.saveExistingLog(feed, edit.copy(quantity = "999")))
+                assertEquals(DiaryLogSaveResult.INVALID, dao.saveExistingLog(edited, edit.copy(quantity = "-1")))
                 assertEquals(edited, dao.getLog(feed.id))
                 assertEquals(solid, dao.getLog(solid.id))
             } }
@@ -470,7 +471,7 @@ class DiaryPersistenceTest {
                 val dao = db.babyDao()
                 assertEquals(edited, dao.getLog(feed.id))
                 dao.deleteLogById(feed.id)
-                assertEquals(false, dao.saveExistingLog(edited, edit))
+                assertEquals(DiaryLogSaveResult.STALE_OR_DELETED, dao.saveExistingLog(edited, edit))
                 assertNull(dao.getLog(feed.id))
                 assertEquals(solid, dao.getLog(solid.id))
             } }
@@ -491,13 +492,13 @@ class DiaryPersistenceTest {
             withDatabase(context, name) { db -> runBlocking {
                 val dao = db.babyDao()
                 listOf(active, timed, manual, ai, diaper).forEach { dao.insertLog(it) }
-                assertEquals(false, dao.saveExistingLog(active, edit))
-                assertEquals(false, dao.saveExistingLog(ai, edit.copy(kind = "BOTH")))
-                assertTrue(dao.saveExistingLog(timed, edit))
+                assertEquals(DiaryLogSaveResult.INVALID, dao.saveExistingLog(active, edit))
+                assertEquals(DiaryLogSaveResult.INVALID, dao.saveExistingLog(ai, edit.copy(kind = "BOTH")))
+                assertEquals(DiaryLogSaveResult.SAVED, dao.saveExistingLog(timed, edit))
                 assertEquals(timed.copy(diaperNotes = "corrected"), dao.getLog(timed.id))
-                assertTrue(dao.saveExistingLog(manual, edit))
+                assertEquals(DiaryLogSaveResult.SAVED, dao.saveExistingLog(manual, edit))
                 assertEquals(manual.copy(durationMins = 40, diaperNotes = "corrected"), dao.getLog(manual.id))
-                assertTrue(dao.saveExistingLog(diaper, edit.copy(kind = "BOTH", color = "Marrone")))
+                assertEquals(DiaryLogSaveResult.SAVED, dao.saveExistingLog(diaper, edit.copy(kind = "BOTH", color = "Marrone")))
                 assertEquals(diaper.copy(diaperStatus = "BOTH", diaperColor = "Marrone", diaperNotes = "corrected"), dao.getLog(diaper.id))
                 assertEquals(active, dao.getLog(active.id)); assertEquals(ai, dao.getLog(ai.id))
             } }

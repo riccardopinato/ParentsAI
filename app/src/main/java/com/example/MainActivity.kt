@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.data.DiaryLogEdit
+import com.example.data.DiaryLogSaveResult
 import com.example.data.canEditDiaryLog
 import com.example.data.BabyProfile
 import com.example.data.GenitoriAiResult
@@ -4098,7 +4099,7 @@ fun EditProfileDialog(
 fun LogDetailsDialog(
     log: LogEntry,
     onDismiss: () -> Unit,
-    onSave: (suspend (LogEntry, DiaryLogEdit) -> Boolean)? = null,
+    onSave: (suspend (LogEntry, DiaryLogEdit) -> DiaryLogSaveResult)? = null,
 ) {
     var editing by remember(log.id) { mutableStateOf(false) }
     if (editing && onSave != null && canEditDiaryLog(log)) {
