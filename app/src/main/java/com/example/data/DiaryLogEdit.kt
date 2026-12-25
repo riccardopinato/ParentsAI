@@ -4,6 +4,8 @@ fun canEditDiaryLog(log: LogEntry): Boolean = log.id > 0L && !log.isSleepActive 
     !log.isAiAnalyzed && log.aiAnalysisText.isBlank() && log.aiConfidence.isBlank() &&
     log.type in setOf("FEED", "SLEEP", "DIAPER", "SOLID")
 
+enum class DiaryLogSaveResult { SAVED, STALE_OR_DELETED, INVALID }
+
 data class DiaryLogEdit(val kind: String, val quantity: String, val duration: String, val color: String, val notes: String) {
     private fun measurement(value: String): Int? =
         if (value.isBlank()) 0 else value.trim().toIntOrNull()?.takeIf { it >= 0 }

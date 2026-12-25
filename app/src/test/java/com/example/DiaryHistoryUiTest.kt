@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsNotEnabled
 import com.example.data.LogEntry
+import com.example.data.DiaryLogSaveResult
 import com.example.data.RoutineItem
 import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
@@ -42,16 +43,75 @@ class DiaryHistoryUiTest {
                 assertEquals(entry, expected)
                 assertEquals(entry.copy(quantityMl = 120), edit.applyTo(expected))
                 attempts++
-                attempts > 1
+                if (attempts > 1) DiaryLogSaveResult.SAVED else throw java.io.IOException("transient")
             }, {}, { saved = true })
         } }
         composeTestRule.onNodeWithTag("diary_edit_save").assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("diary_edit_quantity").performScrollTo().performTextReplacement("120")
+        composeTestRule.onNodeWithTag("diary_edit_quantity").performScrollTo().performTextReplacement("12a")
+        composeTestRule.onNodeWithText("Usa un numero intero non negativo.").assertExists()
+        composeTestRule.onNodeWithTag("diary_edit_save").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("diary_edit_quantity").performTextReplacement("120")
         composeTestRule.onNodeWithTag("diary_edit_save").performClick()
-        composeTestRule.onNodeWithText("Modifica non salvata. Chiudi e riapri la registrazione per verificare i dati.").assertExists()
+        composeTestRule.onNodeWithText("Modifica non salvata. Riprova senza perdere le correzioni.").assertExists()
         composeTestRule.runOnIdle { assertFalse(saved); assertEquals(1, attempts) }
         composeTestRule.onNodeWithTag("diary_edit_save").performClick()
         composeTestRule.runOnIdle { assertTrue(saved); assertEquals(2, attempts) }
+    }
+
+    @Test
+    fun editorIdentifiesRecordAndRequiresConfirmationForRemovingMeasurement() {
+        val first = LogEntry(id = 7, type = "FEED", timestamp = 1000L, quantityMl = 90, feedType = "BOTTLE")
+        val second = first.copy(id = 8, timestamp = 3_601_000L)
+        val selected = mutableStateOf(first)
+        var saved = first
+        var attempts = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            EditDiaryLogDialog(selected.value, { expected, change ->
+                attempts++
+                saved = requireNotNull(change.applyTo(expected))
+                DiaryLogSaveResult.SAVED
+            }, {}, {})
+        } }
+        fun dateFor(entry: LogEntry): String {
+            val config = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().resources.configuration
+            val locale = config.locales[0]
+            val zone = java.util.TimeZone.getDefault()
+            return "Registrato: " + java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", locale)
+                .apply { calendar = GregorianCalendar(zone, locale) }.format(java.util.Date(entry.timestamp))
+        }
+        composeTestRule.onNodeWithText(dateFor(first)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Biberon · 90 ml").assertIsDisplayed()
+        composeTestRule.runOnIdle { selected.value = second }
+        composeTestRule.onNodeWithText(dateFor(second)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(dateFor(first)).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("diary_edit_quantity").performScrollTo().performTextReplacement("")
+        composeTestRule.onNodeWithTag("diary_edit_save").performClick()
+        composeTestRule.onNodeWithTag("diary_edit_cancel_removal").performClick()
+        composeTestRule.runOnIdle { assertEquals(0, attempts); assertEquals(90, saved.quantityMl) }
+        composeTestRule.onNodeWithTag("diary_edit_save").performClick()
+        composeTestRule.onNodeWithTag("diary_edit_confirm_removal").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, attempts); assertEquals(0, saved.quantityMl); assertEquals(second.id, saved.id) }
+    }
+
+    @Test
+    fun staleEditorClosesBothDialogsWithoutReofferingOldSnapshot() {
+        val entry = LogEntry(id = 7, type = "FEED", timestamp = 1000L, quantityMl = 90, feedType = "BOTTLE")
+        val shown = mutableStateOf(true)
+        var attempts = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) LogDetailsDialog(entry, { shown.value = false }, { expected, _ ->
+                assertEquals(entry, expected)
+                attempts++
+                DiaryLogSaveResult.STALE_OR_DELETED
+            })
+        } }
+        composeTestRule.onNodeWithTag("diary_edit_open").performClick()
+        composeTestRule.onNodeWithTag("diary_edit_quantity").performScrollTo().performTextReplacement("120")
+        composeTestRule.onNodeWithTag("diary_edit_save").performClick()
+        composeTestRule.onNodeWithTag("diary_edit_save").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("diary_edit_close_stale").performClick()
+        composeTestRule.onNodeWithTag("diary_edit_open").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertFalse(shown.value); assertEquals(1, attempts) }
     }
 
     @Test

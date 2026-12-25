@@ -61,10 +61,10 @@ interface BabyDao {
     suspend fun updateLog(entry: LogEntry): Int
 
     @Transaction
-    suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): Boolean {
-        val replacement = edit.applyTo(expected) ?: return false
-        if (getLog(expected.id) != expected) return false
-        return updateLog(replacement) == 1
+    suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): DiaryLogSaveResult {
+        val replacement = edit.applyTo(expected) ?: return DiaryLogSaveResult.INVALID
+        if (getLog(expected.id) != expected) return DiaryLogSaveResult.STALE_OR_DELETED
+        return if (updateLog(replacement) == 1) DiaryLogSaveResult.SAVED else DiaryLogSaveResult.STALE_OR_DELETED
     }
 
     @Query("DELETE FROM log_entries WHERE id = :id")
