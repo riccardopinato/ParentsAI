@@ -215,6 +215,9 @@ class BabyViewModel internal constructor(
         }
     }
 
+    suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): Boolean =
+        repository.saveExistingLog(expected, edit)
+
     fun deleteLog(id: Long) {
         viewModelScope.launch {
             repository.deleteLogById(id)
