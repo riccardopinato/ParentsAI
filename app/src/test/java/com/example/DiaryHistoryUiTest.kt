@@ -33,6 +33,28 @@ class DiaryHistoryUiTest {
     @get:Rule val composeTestRule = createComposeRule()
 
     @Test
+    fun editorPrefillsAndKeepsInputWhenWriteFails() {
+        val entry = LogEntry(id = 7, type = "FEED", timestamp = 1000L, quantityMl = 90, feedType = "BOTTLE", diaperNotes = "old")
+        var attempts = 0
+        var saved = false
+        composeTestRule.setContent { MyApplicationTheme {
+            EditDiaryLogDialog(entry, { expected, edit ->
+                assertEquals(entry, expected)
+                assertEquals(entry.copy(quantityMl = 120), edit.applyTo(expected))
+                attempts++
+                attempts > 1
+            }, {}, { saved = true })
+        } }
+        composeTestRule.onNodeWithTag("diary_edit_save").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("diary_edit_quantity").performScrollTo().performTextReplacement("120")
+        composeTestRule.onNodeWithTag("diary_edit_save").performClick()
+        composeTestRule.onNodeWithText("Modifica non salvata. Chiudi e riapri la registrazione per verificare i dati.").assertExists()
+        composeTestRule.runOnIdle { assertFalse(saved); assertEquals(1, attempts) }
+        composeTestRule.onNodeWithTag("diary_edit_save").performClick()
+        composeTestRule.runOnIdle { assertTrue(saved); assertEquals(2, attempts) }
+    }
+
+    @Test
     fun typeFilterKeepsOtherRecordsAndHidesGlobalDeleteUntilReset() {
         var clearCalls = 0
         var deleteCalls = 0

@@ -13,6 +13,7 @@ import com.example.viewmodel.BabyViewModel
 import com.example.viewmodel.ProfileLoadState
 import java.io.IOException
 import com.example.data.LogEntry
+import com.example.data.DiaryLogEdit
 import com.example.data.Milestone
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -445,6 +446,62 @@ class DiaryPersistenceTest {
             Dispatchers.resetMain()
             app.deleteDatabase(name)
         }
+    }
+
+    @Test
+    fun manualDiaryCorrectionsPersistAndRejectStaleOrDeletedRows() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "diary-edit-${UUID.randomUUID()}"
+        val feed = LogEntry(id = 1, type = "FEED", timestamp = 2000L, quantityMl = 90, feedType = "BOTTLE", diaperNotes = "old")
+        val solid = LogEntry(id = 2, type = "SOLID", timestamp = 3000L, quantityMl = 20, pappaType = "PIECES")
+        val edited = feed.copy(quantityMl = 120, diaperNotes = "new")
+        val edit = DiaryLogEdit("BOTTLE", "120", "", "", "new")
+        try {
+            withDatabase(context, name) { db -> runBlocking {
+                val dao = db.babyDao()
+                dao.insertLog(feed); dao.insertLog(solid)
+                assertTrue(dao.saveExistingLog(feed, edit))
+                assertEquals(false, dao.saveExistingLog(feed, edit.copy(quantity = "999")))
+                assertEquals(false, dao.saveExistingLog(edited, edit.copy(quantity = "-1")))
+                assertEquals(edited, dao.getLog(feed.id))
+                assertEquals(solid, dao.getLog(solid.id))
+            } }
+            withDatabase(context, name) { db -> runBlocking {
+                val dao = db.babyDao()
+                assertEquals(edited, dao.getLog(feed.id))
+                dao.deleteLogById(feed.id)
+                assertEquals(false, dao.saveExistingLog(edited, edit))
+                assertNull(dao.getLog(feed.id))
+                assertEquals(solid, dao.getLog(solid.id))
+            } }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
+    fun manualDiaryEditPreservesTimerFactsAndArchivedAi() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "diary-timer-edit-${UUID.randomUUID()}"
+        val active = LogEntry(id = 1, type = "SLEEP", timestamp = 1000, isSleepActive = true)
+        val timed = LogEntry(id = 2, type = "SLEEP", timestamp = 1000, sleepEndTime = 62500, durationMins = 1)
+        val manual = LogEntry(id = 3, type = "SLEEP", timestamp = 3000, durationMins = 25)
+        val ai = LogEntry(id = 4, type = "DIAPER", timestamp = 4000, isAiAnalyzed = true, aiAnalysisText = "archive")
+        val diaper = LogEntry(id = 5, type = "DIAPER", timestamp = 5000, diaperStatus = "WET")
+        val edit = DiaryLogEdit("", "", "40", "", "corrected")
+        try {
+            withDatabase(context, name) { db -> runBlocking {
+                val dao = db.babyDao()
+                listOf(active, timed, manual, ai, diaper).forEach { dao.insertLog(it) }
+                assertEquals(false, dao.saveExistingLog(active, edit))
+                assertEquals(false, dao.saveExistingLog(ai, edit.copy(kind = "BOTH")))
+                assertTrue(dao.saveExistingLog(timed, edit))
+                assertEquals(timed.copy(diaperNotes = "corrected"), dao.getLog(timed.id))
+                assertTrue(dao.saveExistingLog(manual, edit))
+                assertEquals(manual.copy(durationMins = 40, diaperNotes = "corrected"), dao.getLog(manual.id))
+                assertTrue(dao.saveExistingLog(diaper, edit.copy(kind = "BOTH", color = "Marrone")))
+                assertEquals(diaper.copy(diaperStatus = "BOTH", diaperColor = "Marrone", diaperNotes = "corrected"), dao.getLog(diaper.id))
+                assertEquals(active, dao.getLog(active.id)); assertEquals(ai, dao.getLog(ai.id))
+            } }
+        } finally { context.deleteDatabase(name) }
     }
 
     private fun otherTimer(id: Long): LogEntry =

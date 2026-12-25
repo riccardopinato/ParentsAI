@@ -54,6 +54,19 @@ interface BabyDao {
         return finishSleepTimer(active.id, endTime, duration) == 1
     }
 
+    @Query("SELECT * FROM log_entries WHERE id = :id")
+    suspend fun getLog(id: Long): LogEntry?
+
+    @Update
+    suspend fun updateLog(entry: LogEntry): Int
+
+    @Transaction
+    suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): Boolean {
+        val replacement = edit.applyTo(expected) ?: return false
+        if (getLog(expected.id) != expected) return false
+        return updateLog(replacement) == 1
+    }
+
     @Query("DELETE FROM log_entries WHERE id = :id")
     suspend fun deleteLogById(id: Long)
 

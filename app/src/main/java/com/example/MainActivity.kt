@@ -46,6 +46,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.data.DiaryLogEdit
+import com.example.data.canEditDiaryLog
 import com.example.data.BabyProfile
 import com.example.data.GenitoriAiResult
 import com.example.data.GeminiClient
@@ -468,7 +470,8 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
             if (selectedLogForDetails != null) {
                 LogDetailsDialog(
                     log = selectedLogForDetails!!,
-                    onDismiss = { selectedLogForDetails = null }
+                    onDismiss = { selectedLogForDetails = null },
+                    onSave = viewModel::saveExistingLog
                 )
             }
 
@@ -4094,8 +4097,14 @@ fun EditProfileDialog(
 @Composable
 fun LogDetailsDialog(
     log: LogEntry,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSave: (suspend (LogEntry, DiaryLogEdit) -> Boolean)? = null,
 ) {
+    var editing by remember(log.id) { mutableStateOf(false) }
+    if (editing && onSave != null && canEditDiaryLog(log)) {
+        EditDiaryLogDialog(log, onSave, { editing = false }, onDismiss)
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -4131,6 +4140,11 @@ fun LogDetailsDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Confidenza dichiarata nell'archivio: ${log.aiConfidence.uppercase()}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
+            }
+        },
+        dismissButton = {
+            if (onSave != null && canEditDiaryLog(log)) {
+                TextButton(onClick = { editing = true }, modifier = Modifier.testTag("diary_edit_open")) { Text("Modifica") }
             }
         },
         confirmButton = {
