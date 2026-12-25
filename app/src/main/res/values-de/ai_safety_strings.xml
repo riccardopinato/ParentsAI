@@ -1,0 +1,11 @@
+<resources>
+    <string name="ai_unavailable_tab">KI inaktiv</string>
+    <string name="ai_unavailable_title">KI-Assistent nicht verfügbar</string>
+    <string name="ai_unavailable_body">KI-Analysen sind in dieser Version nicht verfügbar. Sie können Ereignisse erfassen, die manuelle Routine nutzen und den Verlauf ansehen. Wenden Sie sich bei gesundheitlichen Fragen an eine Kinderärztin oder einen Kinderarzt.</string>
+    <string name="ai_unavailable_short">KI-Ratschläge sind nicht aktiv. Erfassen Sie weiterhin Ereignisse im Tagebuch.</string>
+    <string name="ai_unavailable_close">Schließen</string>
+    <string name="sleep_timer_active">TIMER AKTIV</string>
+    <string name="sleep_timer_inactive">Kein Schlaftimer aktiv</string>
+    <string name="sleep_timer_manual_hint">Starten Sie den Timer bei Bedarf über die Schnellerfassung.</string>
+    <string name="manual_record_label">Manueller Eintrag</string>
+</resources>

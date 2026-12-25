@@ -480,16 +480,23 @@ class BabyViewModel internal constructor(
         }
     }
 
-    fun deleteMilestone(id: Long) {
-        viewModelScope.launch {
-            repository.deleteMilestoneById(id)
-        }
+    fun deleteMilestone(expected: Milestone) = viewModelScope.launch {
+        mutateExistingMilestone { repository.deleteExistingMilestone(expected) }
     }
 
-    fun updateMilestone(milestone: Milestone) {
-        viewModelScope.launch {
-            repository.insertMilestone(milestone)
+    fun updateMilestone(expected: Milestone, edited: Milestone) = viewModelScope.launch {
+        mutateExistingMilestone { repository.saveExistingMilestone(expected, edited) }
+    }
+
+    private suspend fun mutateExistingMilestone(operation: suspend () -> Boolean) {
+        val message = try {
+            if (operation()) null else "Il ricordo è cambiato o non esiste più. Riapri il dettaglio."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            "Modifica non confermata. Riapri il dettaglio e verifica il ricordo."
         }
+        if (message != null) Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_LONG).show()
     }
 
     // Growth Record CRUD

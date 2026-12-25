@@ -694,8 +694,8 @@ fun MilestoneTimelineScreen(
     milestones: List<Milestone>,
     onBackClick: () -> Unit,
     onAddMilestone: (title: String, description: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit,
-    onDeleteMilestone: (Long) -> Unit,
-    onUpdateMilestone: (Milestone) -> Unit
+    onDeleteMilestone: (Milestone) -> Unit,
+    onUpdateMilestone: (Milestone, Milestone) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedMilestoneForDetails by remember { mutableStateOf<Milestone?>(null) }
@@ -769,11 +769,11 @@ fun MilestoneTimelineScreen(
             milestone = mil,
             onDismiss = { selectedMilestoneForDetails = null },
             onDelete = {
-                onDeleteMilestone(mil.id)
+                onDeleteMilestone(mil)
                 selectedMilestoneForDetails = null
             },
             onUpdate = { updated ->
-                onUpdateMilestone(updated)
+                onUpdateMilestone(mil, updated)
                 selectedMilestoneForDetails = null
             }
         )

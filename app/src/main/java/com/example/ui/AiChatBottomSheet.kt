@@ -32,6 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.GenitoriAiResult
+import com.example.data.GeminiClient
+import com.example.R
+import androidx.compose.ui.res.stringResource
 import com.example.viewmodel.BabyViewModel
 import kotlinx.coroutines.launch
 
@@ -48,6 +51,17 @@ fun AiChatBottomSheet(
     babyName: String,
     viewModel: BabyViewModel
 ) {
+    if (!GeminiClient.enabled) {
+        ModalBottomSheet(onDismissRequest = onDismissRequest) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                AiUnavailableNotice()
+                TextButton(onClick = onDismissRequest) {
+                    Text(stringResource(R.string.ai_unavailable_close))
+                }
+            }
+        }
+        return
+    }
     val coroutineScope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
     val lazyListState = rememberLazyListState()
@@ -139,7 +153,7 @@ fun AiChatBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Pediatra AI e Consulente Sviluppo",
+                        text = "Informazioni generali, non consulenza medica",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

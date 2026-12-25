@@ -19,4 +19,13 @@
     <string name="backup_preview_unreadable">Impossibile leggere il file selezionato.</string>
     <string name="backup_preview_no_changes">Il diario non è stato modificato.</string>
     <string name="backup_preview_close">Chiudi</string>
+    <string name="ai_unavailable_tab">AI non attiva</string>
+    <string name="ai_unavailable_title">Copilota AI non disponibile</string>
+    <string name="ai_unavailable_body">In questa versione non sono disponibili analisi AI. Puoi registrare gli eventi, seguire la routine manuale e consultare lo storico. Per dubbi sulla salute, rivolgiti al pediatra.</string>
+    <string name="ai_unavailable_short">I consigli AI non sono attivi. Continua a registrare gli eventi nel diario.</string>
+    <string name="ai_unavailable_close">Chiudi</string>
+    <string name="sleep_timer_active">TIMER ATTIVO</string>
+    <string name="sleep_timer_inactive">Nessuna nanna in corso</string>
+    <string name="sleep_timer_manual_hint">Avvia il timer dalla registrazione rapida quando serve.</string>
+    <string name="manual_record_label">Registrazione manuale</string>
 </resources>
