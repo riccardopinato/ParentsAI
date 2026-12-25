@@ -21,6 +21,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import java.util.Calendar
 
 sealed interface AiUiState {
@@ -28,6 +29,12 @@ sealed interface AiUiState {
     object Loading : AiUiState
     data class Success(val result: GenitoriAiResult) : AiUiState
     data class Error(val error: String) : AiUiState
+}
+
+sealed interface ProfileLoadState {
+    data object Loading : ProfileLoadState
+    data class Ready(val profile: BabyProfile?) : ProfileLoadState
+    data object Failed : ProfileLoadState
 }
 
 private val photoWriteLock = Mutex()
@@ -43,8 +50,28 @@ class BabyViewModel internal constructor(
     )
 
     // UI States
-    val babyProfile: StateFlow<BabyProfile?> = repository.babyProfile
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val profileRetries = MutableStateFlow(0)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val profileLoadState: StateFlow<ProfileLoadState> = profileRetries.flatMapLatest {
+        repository.babyProfile
+            .map<BabyProfile?, ProfileLoadState> { ProfileLoadState.Ready(it) }
+            .onStart { emit(ProfileLoadState.Loading) }
+            .catch {
+                if (it is CancellationException) throw it
+                emit(ProfileLoadState.Failed)
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfileLoadState.Loading)
+
+    fun retryProfileLoad() {
+        if (profileLoadState.value == ProfileLoadState.Failed) {
+            profileRetries.update { it + 1 }
+        }
+    }
+
+    private val _onboardingSaving = MutableStateFlow(false)
+    val onboardingSaving = _onboardingSaving.asStateFlow()
+    private val _onboardingError = MutableStateFlow(false)
+    val onboardingError = _onboardingError.asStateFlow()
 
     val logEntries: StateFlow<List<LogEntry>> = repository.logEntries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -95,17 +122,32 @@ class BabyViewModel internal constructor(
         }
     }
 
-    fun completeOnboarding(name: String, birthDateMs: Long, isMale: Boolean, feedingType: String) {
-        viewModelScope.launch {
-            val profile = BabyProfile(
-                id = 1,
-                name = name,
-                birthDateTimestamp = birthDateMs,
-                feedingType = feedingType,
-                isMale = isMale
-            )
-            repository.insertBabyProfile(profile)
-            generateDynamicInsights()
+    fun completeOnboarding(name: String, birthDateMs: Long, isMale: Boolean, feedingType: String): Job? {
+        val loaded = profileLoadState.value as? ProfileLoadState.Ready ?: return null
+        if (_onboardingSaving.value || loaded.profile != null) return null
+        _onboardingSaving.value = true
+        _onboardingError.value = false
+        return viewModelScope.launch {
+            try {
+                val profile = BabyProfile(
+                    id = 1,
+                    name = name,
+                    birthDateTimestamp = birthDateMs,
+                    feedingType = feedingType,
+                    isMale = isMale
+                )
+                if (repository.insertInitialProfile(profile)) {
+                    generateDynamicInsights()
+                } else {
+                    _onboardingError.value = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _onboardingError.value = true
+            } finally {
+                _onboardingSaving.value = false
+            }
         }
     }
 

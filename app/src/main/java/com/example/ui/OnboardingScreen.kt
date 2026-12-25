@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +41,8 @@ import java.util.*
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 fun OnboardingScreen(
+    saving: Boolean = false,
+    saveError: Boolean = false,
     onComplete: (name: String, birthDateMs: Long, isMale: Boolean, feedingType: String) -> Unit
 ) {
     val context = LocalContext.current
@@ -354,7 +358,7 @@ fun OnboardingScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth()
                                             .testTag("onboarding_feeding_$value")
-                                            .clickable { feedingType = value },
+                                            .clickable(enabled = !saving) { feedingType = value },
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         RadioButton(selected = feedingType == value, onClick = null, modifier = Modifier.size(48.dp))
@@ -370,6 +374,13 @@ fun OnboardingScreen(
             Spacer(modifier = Modifier.weight(1f))
 
             // Action Button
+            if (saveError && currentStep == 3) {
+                Text(
+                    stringResource(R.string.profile_save_unconfirmed),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             Button(
                 onClick = {
                     when {
@@ -387,7 +398,7 @@ fun OnboardingScreen(
                         }
                     }
                 },
-                enabled = currentStep < 3 || feedingType != null,
+                enabled = !saving && (currentStep < 3 || feedingType != null),
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
@@ -396,7 +407,7 @@ fun OnboardingScreen(
                     .testTag("onboarding_continue_button")
             ) {
                 Text(
-                    text = if (currentStep < 3) "Continua" else "Iniziamo! ✨",
+                    text = if (saving) stringResource(R.string.profile_saving) else if (currentStep < 3) "Continua" else "Iniziamo! ✨",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -408,6 +419,7 @@ fun OnboardingScreen(
             if (currentStep > 0) {
                 TextButton(
                     onClick = { currentStep-- },
+                    enabled = !saving,
                     modifier = Modifier.testTag("onboarding_back_button")
                 ) {
                     Text(

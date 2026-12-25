@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_load_failed">Profil konnte nicht gelesen werden. Bitte erneut versuchen.</string>
+    <string name="profile_retry">Erneut versuchen</string>
+    <string name="profile_save_unconfirmed">Speichern nicht bestätigt. Bitte erneut versuchen.</string>
+    <string name="profile_saving">Wird gespeichert…</string>
+    <string name="profile_loading">Profil wird gelesen…</string>
+</resources>

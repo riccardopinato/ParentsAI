@@ -14,6 +14,9 @@ interface BabyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBabyProfile(profile: BabyProfile)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertInitialProfile(profile: BabyProfile): Long
+
     @Query("SELECT * FROM log_entries ORDER BY timestamp DESC")
     fun getLogsFlow(): Flow<List<LogEntry>>
 
