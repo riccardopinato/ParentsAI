@@ -46,6 +46,30 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class DiaryPersistenceTest {
     @Test
+    fun confirmedDeleteCannotRemoveChangedTimerOrResurrectDeletedRecord() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "diary-delete-${UUID.randomUUID()}"
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    assertTrue(dao.startSleepTimer(60_000L, "synthetic"))
+                    val active = dao.getActiveSleepTimers().single()
+                    assertTrue(dao.stopSleepTimer(120_000L, active.id))
+                    val stopped = dao.getAllLogs().single()
+                    assertEquals(false, dao.deleteExistingLog(active))
+                    assertEquals(listOf(stopped), dao.getAllLogs())
+                    assertTrue(dao.deleteExistingLog(stopped))
+                    assertEquals(false, dao.deleteExistingLog(stopped))
+                }
+            }
+            withDatabase(context, name) { database ->
+                runBlocking { assertTrue(database.babyDao().getAllLogs().isEmpty()) }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
     fun newDiaryStartsEmptyAndRetainsEntriesAfterDatabaseReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databaseName = "diary-test-${UUID.randomUUID()}"

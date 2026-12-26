@@ -68,7 +68,13 @@ interface BabyDao {
     }
 
     @Query("DELETE FROM log_entries WHERE id = :id")
-    suspend fun deleteLogById(id: Long)
+    suspend fun deleteLogById(id: Long): Int
+
+    @Transaction
+    suspend fun deleteExistingLog(expected: LogEntry): Boolean {
+        if (getLog(expected.id) != expected) return false
+        return deleteLogById(expected.id) == 1
+    }
 
     @Query("DELETE FROM log_entries")
     suspend fun clearAllLogs()

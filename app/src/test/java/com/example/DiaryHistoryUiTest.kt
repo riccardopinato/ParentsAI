@@ -168,6 +168,40 @@ class DiaryHistoryUiTest {
     }
 
     @Test
+    fun singleDiaryDeletionRequiresConfirmationAndRejectsChangedSnapshot() {
+        val first = LogEntry(id = 7, type = "SLEEP", timestamp = 60_000L, isSleepActive = true)
+        val rows = mutableStateOf(listOf(first))
+        var calls = 0
+        var accepted = false
+        composeTestRule.setContent { MyApplicationTheme {
+            RegistroTab(rows.value, {}, { expected ->
+                calls++
+                assertEquals(rows.value.single(), expected)
+                if (accepted) rows.value = emptyList()
+                accepted
+            }, {})
+        } }
+        composeTestRule.onNodeWithTag("history_delete_7").performClick()
+        composeTestRule.runOnIdle { assertEquals(0, calls) }
+        composeTestRule.onNodeWithTag("history_delete_cancel").performClick()
+        composeTestRule.runOnIdle { assertEquals(0, calls) }
+        composeTestRule.onNodeWithTag("history_delete_7").performClick()
+        composeTestRule.runOnIdle { rows.value = listOf(first.copy(isSleepActive = false, sleepEndTime = 120_000L, durationMins = 1)) }
+        composeTestRule.onNodeWithTag("history_delete_confirm").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("history_delete_cancel").performClick()
+        composeTestRule.runOnIdle { assertEquals(0, calls) }
+        composeTestRule.onNodeWithTag("history_delete_7").performClick()
+        composeTestRule.onNodeWithTag("history_delete_confirm").performClick()
+        composeTestRule.onNodeWithTag("history_delete_confirm").assertIsNotEnabled()
+        composeTestRule.runOnIdle { assertEquals(1, calls); assertEquals(1, rows.value.size) }
+        composeTestRule.onNodeWithTag("history_delete_cancel").performClick()
+        composeTestRule.runOnIdle { accepted = true }
+        composeTestRule.onNodeWithTag("history_delete_7").performClick()
+        composeTestRule.onNodeWithTag("history_delete_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(2, calls); assertTrue(rows.value.isEmpty()) }
+    }
+
+    @Test
     fun typeFilterKeepsOtherRecordsAndHidesGlobalDeleteUntilReset() {
         var clearCalls = 0
         var deleteCalls = 0
@@ -177,7 +211,7 @@ class DiaryHistoryUiTest {
         )
         composeTestRule.setContent {
             MyApplicationTheme {
-                RegistroTab(logs, {}, { deleteCalls++ }, { clearCalls++ })
+                RegistroTab(logs, {}, { deleteCalls++; true }, { clearCalls++ })
             }
         }
         composeTestRule.onNodeWithTag("history_type_FEED").performClick()
@@ -204,7 +238,7 @@ class DiaryHistoryUiTest {
         )
         composeTestRule.setContent {
             MyApplicationTheme {
-                if (shown.value) RegistroTab(logs, {}, {}, {})
+                if (shown.value) RegistroTab(logs, {}, { false }, {})
             }
         }
 
