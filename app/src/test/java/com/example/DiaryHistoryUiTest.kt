@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import com.example.data.LogEntry
 import com.example.data.DiaryLogSaveResult
 import com.example.data.RoutineItem
+import com.example.data.PhotoEntry
+import com.example.ui.PhotoDetailDialog
 import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +34,26 @@ import java.util.GregorianCalendar
 @Config(sdk = [36])
 class DiaryHistoryUiTest {
     @get:Rule val composeTestRule = createComposeRule()
+
+    @Test
+    fun photoDeleteRequiresExplicitConfirmation() {
+        val original = PhotoEntry(id = 7, localPath = "synthetic_missing", timestamp = 1000L,
+            caption = "Ricordo personale", tag = "FAMIGLIA")
+        var deleted = 0
+        val shown = mutableStateOf(true)
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) PhotoDetailDialog(original, { shown.value = false }, {
+                deleted++
+                shown.value = false
+            })
+        } }
+        composeTestRule.onNodeWithTag("photo_delete_request").performClick()
+        composeTestRule.onNodeWithTag("photo_delete_cancel").performClick()
+        composeTestRule.runOnIdle { assertEquals(0, deleted); assertTrue(shown.value) }
+        composeTestRule.onNodeWithTag("photo_delete_request").performClick()
+        composeTestRule.onNodeWithTag("photo_delete_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, deleted); assertFalse(shown.value) }
+    }
 
     @Test
     fun editorPrefillsAndKeepsInputWhenWriteFails() {

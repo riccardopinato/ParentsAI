@@ -619,18 +619,16 @@ class BabyViewModel internal constructor(
         }
     }
 
-    fun deletePhotoEntry(id: Long) {
+    fun deletePhotoEntry(expected: PhotoEntry) {
         viewModelScope.launch {
             val result = try {
                 photoWriteLock.withLock {
                     withContext(Dispatchers.IO + NonCancellable) {
-                        val entry = repository.getAllPhotoEntries().find { it.id == id }
-                            ?: return@withContext PhotoAlbumStorage.DeleteResult.INDEX_UNCONFIRMED
+                        val entry = expected
                         PhotoAlbumStorage.removeIndexedPhoto(
                             key = entry.localPath,
                             deleteIndexConfirmed = {
-                                repository.deletePhotoEntryById(id)
-                                repository.getAllPhotoEntries().none { it.id == id }
+                                repository.deleteExistingPhotoEntry(expected)
                             },
                             stillReferenced = {
                                 repository.getAllPhotoEntries().any { it.localPath == entry.localPath } ||

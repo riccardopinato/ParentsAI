@@ -109,6 +109,9 @@ class BabyRepository(private val babyDao: BabyDao) {
         babyDao.deletePhotoEntryById(id)
     }
 
+    suspend fun deleteExistingPhotoEntry(expected: PhotoEntry): Boolean =
+        babyDao.deleteExistingPhotoEntry(expected)
+
     suspend fun clearAllPhotoEntries() {
         babyDao.clearAllPhotoEntries()
     }

@@ -186,8 +186,17 @@ interface BabyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhotoEntry(entry: PhotoEntry)
 
+    @Query("SELECT * FROM photo_entries WHERE id = :id")
+    suspend fun getPhotoEntry(id: Long): PhotoEntry?
+
     @Query("DELETE FROM photo_entries WHERE id = :id")
-    suspend fun deletePhotoEntryById(id: Long)
+    suspend fun deletePhotoEntryById(id: Long): Int
+
+    @Transaction
+    suspend fun deleteExistingPhotoEntry(expected: PhotoEntry): Boolean {
+        if (expected.id <= 0 || getPhotoEntry(expected.id) != expected) return false
+        return deletePhotoEntryById(expected.id) == 1
+    }
 
     @Query("DELETE FROM photo_entries")
     suspend fun clearAllPhotoEntries()
