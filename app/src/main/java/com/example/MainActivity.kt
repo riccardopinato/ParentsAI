@@ -1099,6 +1099,68 @@ fun RoutineTimeline(
                 }
             }
         }
+        RoutineShareAction(routineItems)
+    }
+}
+
+@Composable
+internal fun RoutineShareAction(routineItems: List<RoutineItem>, onShare: ((String) -> Unit)? = null) {
+    val context = LocalContext.current
+    var preview by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    TextButton(
+        enabled = routineItems.isNotEmpty(),
+        modifier = Modifier.testTag("routine_share_request"),
+        onClick = {
+            if (routineItems.isNotEmpty()) {
+                failed = false
+                preview = buildString {
+                    appendLine("Routine di oggi")
+                    appendLine("Orari indicativi, da adattare alla giornata. Non sono prescrizioni.")
+                    routineItems.forEach { appendLine("${it.time} — ${it.label}") }
+                }.trimEnd()
+            }
+        }
+    ) {
+        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Condividi routine")
+    }
+    if (failed) Text("Impossibile aprire la condivisione. Riprova.", color = MaterialTheme.colorScheme.error)
+    preview?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { preview = null },
+            title = { Text("Anteprima condivisione") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Verranno condivisi solo gli orari e le descrizioni qui sotto. Le descrizioni che hai scritto potrebbero contenere dati personali: controllale prima di continuare.")
+                    Text(payload, modifier = Modifier.testTag("routine_share_preview"))
+                }
+            },
+            confirmButton = {
+                TextButton(modifier = Modifier.testTag("routine_share_confirm"), onClick = {
+                    if (preview == payload) {
+                        preview = null
+                        try {
+                            if (onShare != null) onShare(payload) else {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, payload)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Condividi routine"))
+                            }
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            failed = true
+                        } catch (_: SecurityException) {
+                            failed = true
+                        }
+                    }
+                }) { Text("Continua") }
+            },
+            dismissButton = {
+                TextButton(modifier = Modifier.testTag("routine_share_cancel"), onClick = { preview = null }) { Text("Annulla") }
+            }
+        )
     }
 }
 
