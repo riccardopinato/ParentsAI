@@ -563,11 +563,8 @@ class BabyViewModel internal constructor(
         }
     }
 
-    fun deleteGrowthRecord(id: Long) {
-        viewModelScope.launch {
-            repository.deleteGrowthRecordById(id)
-        }
-    }
+    suspend fun deleteGrowthRecord(expected: GrowthRecord): Boolean =
+        repository.deleteExistingGrowthRecord(expected)
 
     // Photo Entry CRUD
     suspend fun importPhoto(uri: Uri, caption: String?, tag: String): Boolean {

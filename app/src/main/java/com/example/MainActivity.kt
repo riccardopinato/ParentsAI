@@ -375,7 +375,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                                 records = growthRecords,
                                 onBackClick = { currentSubScreen = SubScreen.NONE },
                                 onAddRecord = { ts, w, h, head, note -> viewModel.addGrowthRecord(ts, w, h, head, note) },
-                                onDeleteRecord = { viewModel.deleteGrowthRecord(it) }
+                                onDeleteRecord = viewModel::deleteGrowthRecord
                             )
                             SubScreen.MILESTONES -> com.example.ui.MilestoneTimelineScreen(
                                 milestones = milestones,

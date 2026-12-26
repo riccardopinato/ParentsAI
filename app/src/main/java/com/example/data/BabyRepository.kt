@@ -87,9 +87,8 @@ class BabyRepository(private val babyDao: BabyDao) {
         babyDao.insertGrowthRecord(record)
     }
 
-    suspend fun deleteGrowthRecordById(id: Long) {
-        babyDao.deleteGrowthRecordById(id)
-    }
+    suspend fun deleteExistingGrowthRecord(expected: GrowthRecord): Boolean =
+        babyDao.deleteExistingGrowthRecord(expected)
 
     suspend fun clearAllGrowthRecords() {
         babyDao.clearAllGrowthRecords()

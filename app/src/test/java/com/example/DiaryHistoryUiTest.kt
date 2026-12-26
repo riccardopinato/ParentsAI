@@ -9,10 +9,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsNotEnabled
 import com.example.data.LogEntry
+import com.example.data.GrowthRecord
+import com.example.ui.GrowthRecordDeleteDialog
+import com.example.ui.GrowthScreen
 import com.example.data.DiaryLogSaveResult
 import com.example.data.RoutineItem
 import com.example.data.PhotoEntry
@@ -20,6 +25,7 @@ import com.example.ui.PhotoDetailDialog
 import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +40,66 @@ import java.util.GregorianCalendar
 @Config(sdk = [36])
 class DiaryHistoryUiTest {
     @get:Rule val composeTestRule = createComposeRule()
+
+    @Test
+    fun growthDeleteRequiresConfirmationAndUsesDisplayedRecord() {
+        val measurement = GrowthRecord(id = 7, timestamp = 1000L, weightKg = 6.4, heightCm = 62.0, headCircumferenceCm = 39.0)
+        val shown = mutableStateOf(true)
+        var deleted: GrowthRecord? = null
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) GrowthRecordDeleteDialog(measurement, {
+                deleted = it
+                true
+            }, { shown.value = false })
+        } }
+        composeTestRule.onNodeWithTag("growth_delete_cancel").performClick()
+        composeTestRule.runOnIdle { assertNull(deleted); assertFalse(shown.value); shown.value = true }
+        composeTestRule.onNodeWithTag("growth_delete_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(measurement, deleted); assertFalse(shown.value) }
+    }
+
+    @Test
+    fun growthHistoryTrashActionOpensConfirmationBeforeMutation() {
+        val measurement = GrowthRecord(id = 7, timestamp = 1000L, weightKg = 6.4, heightCm = 62.0, headCircumferenceCm = 39.0)
+        val profile = com.example.data.BabyProfile(name = "Fixture", birthDateTimestamp = 1000L, feedingType = "MIXED")
+        var deleted: GrowthRecord? = null
+        composeTestRule.setContent { MyApplicationTheme {
+            GrowthScreen(profile, listOf(measurement), {}, { _, _, _, _, _ -> }, {
+                deleted = it
+                true
+            })
+        } }
+        composeTestRule.onNodeWithTag("growth_history_list").performScrollToNode(hasTestTag("growth_delete_request_7"))
+        composeTestRule.onNodeWithTag("growth_delete_request_7").performClick()
+        composeTestRule.onNodeWithTag("growth_delete_confirm").assertExists()
+        composeTestRule.runOnIdle { assertNull(deleted) }
+        composeTestRule.onNodeWithTag("growth_delete_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(measurement, deleted) }
+    }
+
+    @Test
+    fun growthDeleteStaleOrFailedDoesNotRepeatOrDismissSilently() {
+        val measurement = GrowthRecord(id = 7, timestamp = 1000L, weightKg = 6.4, heightCm = 62.0, headCircumferenceCm = 39.0)
+        val shown = mutableStateOf(true)
+        var attempts = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) GrowthRecordDeleteDialog(measurement, {
+                attempts++
+                if (attempts == 1) false else throw java.io.IOException("uncertain")
+            }, { shown.value = false })
+        } }
+        composeTestRule.onNodeWithTag("growth_delete_confirm").performClick()
+        composeTestRule.onNodeWithText("La misurazione è cambiata o non esiste più. Chiudi e verifica lo storico.").assertExists()
+        composeTestRule.onNodeWithTag("growth_delete_confirm").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertTrue(shown.value); assertEquals(1, attempts) }
+        composeTestRule.onNodeWithTag("growth_delete_cancel").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { assertFalse(shown.value); shown.value = true }
+        composeTestRule.onNodeWithTag("growth_delete_confirm").performClick()
+        composeTestRule.onNodeWithText("Eliminazione non confermata. Chiudi e verifica lo storico.").assertExists()
+        composeTestRule.onNodeWithTag("growth_delete_confirm").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertTrue(shown.value); assertEquals(2, attempts) }
+    }
 
     @Test
     fun photoDeleteRequiresExplicitConfirmation() {
