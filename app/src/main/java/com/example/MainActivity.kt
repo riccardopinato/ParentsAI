@@ -401,7 +401,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                     HomeTab.REGISTRO -> RegistroTab(
                         logs = logEntries,
                         onLogClick = { selectedLogForDetails = it },
-                        onDeleteLog = { viewModel.deleteLog(it) },
+                        onDeleteLog = viewModel::deleteExistingLog,
                         onClearAll = { viewModel.clearAllLogs() }
                     )
                     HomeTab.COPILOTA -> CopilotaTab(
@@ -1999,9 +1999,13 @@ fun AdviceCard(advice: String) {
 fun RegistroTab(
     logs: List<LogEntry>,
     onLogClick: (LogEntry) -> Unit,
-    onDeleteLog: (Long) -> Unit,
+    onDeleteLog: suspend (LogEntry) -> Boolean,
     onClearAll: () -> Unit
 ) {
+    var deleteTarget by remember { mutableStateOf<LogEntry?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    val deleteScope = rememberCoroutineScope()
     var showClearConfirm by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedType by rememberSaveable { mutableStateOf<String?>(null) }
@@ -2174,13 +2178,55 @@ fun RegistroTab(
                     LogItemRow(
                         log = log,
                         onClick = { onLogClick(log) },
-                        onDelete = { onDeleteLog(log.id) },
+                        onDelete = { if (!deleting) { deleteTarget = log; deleteError = null } },
                         zone = zone,
                         locale = locale
                     )
                 }
             }
         }
+    }
+
+    deleteTarget?.let { expected ->
+        val changed = logs.none { it == expected }
+        AlertDialog(
+            onDismissRequest = { if (!deleting) deleteTarget = null },
+            title = { Text("Eliminare questo evento?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(diaryEntryLabel(expected.type) + " · " + diaryEntryDescription(expected))
+                    Text(if (expected.isSleepActive) "Il timer in corso verrà interrotto e l'evento eliminato definitivamente." else "L'evento verrà eliminato definitivamente.")
+                    if (changed && !deleting && deleteError == null) Text("L'evento è cambiato o non esiste più. Chiudi e controlla il Registro.")
+                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !deleting && !changed && deleteError == null,
+                    onClick = {
+                        if (!deleting && !changed && deleteError == null) {
+                            deleting = true
+                            deleteScope.launch {
+                                try {
+                                    if (onDeleteLog(expected)) deleteTarget = null
+                                    else deleteError = "L'evento è cambiato o non esiste più. Chiudi e controlla il Registro."
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    deleteError = "Esito non confermato. Chiudi e controlla il Registro."
+                                } finally { deleting = false }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("history_delete_confirm"),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Elimina") }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { deleteTarget = null },
+                    modifier = Modifier.testTag("history_delete_cancel")) { Text("Annulla") }
+            }
+        )
     }
 
     if (showClearConfirm && !hasFilters) {
@@ -2324,7 +2370,7 @@ fun LogItemRow(
                 )
             }
 
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = onDelete, modifier = Modifier.testTag("history_delete_${log.id}")) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = "Elimina log",

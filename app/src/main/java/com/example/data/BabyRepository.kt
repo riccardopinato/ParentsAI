@@ -35,9 +35,8 @@ class BabyRepository(private val babyDao: BabyDao) {
     suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): DiaryLogSaveResult =
         babyDao.saveExistingLog(expected, edit)
 
-    suspend fun deleteLogById(id: Long) {
-        babyDao.deleteLogById(id)
-    }
+    suspend fun deleteExistingLog(expected: LogEntry): Boolean =
+        babyDao.deleteExistingLog(expected)
 
     suspend fun clearAllLogs() {
         babyDao.clearAllLogs()

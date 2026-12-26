@@ -218,11 +218,10 @@ class BabyViewModel internal constructor(
     suspend fun saveExistingLog(expected: LogEntry, edit: DiaryLogEdit): DiaryLogSaveResult =
         repository.saveExistingLog(expected, edit)
 
-    fun deleteLog(id: Long) {
-        viewModelScope.launch {
-            repository.deleteLogById(id)
-            generateDynamicInsights()
-        }
+    suspend fun deleteExistingLog(expected: LogEntry): Boolean {
+        val deleted = repository.deleteExistingLog(expected)
+        if (deleted) generateDynamicInsights()
+        return deleted
     }
 
     fun clearAllLogs() {
