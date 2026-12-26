@@ -1,5 +1,9 @@
 package com.example.data
 
+/** Room may return tied timestamps in a different order; compare every field by row identity. */
+fun sameDiarySnapshot(first: List<LogEntry>, second: List<LogEntry>): Boolean =
+    first.size == second.size && first.sortedBy { it.id } == second.sortedBy { it.id }
+
 fun canEditDiaryLog(log: LogEntry): Boolean = log.id > 0L && !log.isSleepActive &&
     !log.isAiAnalyzed && log.aiAnalysisText.isBlank() && log.aiConfidence.isBlank() &&
     log.type in setOf("FEED", "SLEEP", "DIAPER", "SOLID")

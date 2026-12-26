@@ -77,7 +77,16 @@ interface BabyDao {
     }
 
     @Query("DELETE FROM log_entries")
-    suspend fun clearAllLogs()
+    suspend fun clearAllLogs(): Int
+
+    /** Delete only the complete snapshot the user explicitly confirmed. */
+    @Transaction
+    suspend fun clearExistingLogs(expected: List<LogEntry>): Boolean {
+        if (expected.isEmpty() || !sameDiarySnapshot(expected, getAllLogs())) return false
+        // A count mismatch must roll back, not report a failed deletion after committing it.
+        check(clearAllLogs() == expected.size) { "Diary deletion count mismatch" }
+        return true
+    }
 
     @Query("SELECT * FROM routine_items ORDER BY time ASC, id ASC")
     fun getRoutineFlow(): Flow<List<RoutineItem>>
