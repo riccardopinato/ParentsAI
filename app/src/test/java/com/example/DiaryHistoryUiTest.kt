@@ -292,6 +292,30 @@ class DiaryHistoryUiTest {
         composeTestRule.runOnIdle { assertFalse(departingDialog.isShowing) }
     }
     @Test
+    fun manualRoutineShareRequiresPreviewAndExplicitConfirmation() {
+        val rows = mutableStateOf(emptyList<RoutineItem>())
+        val sent = mutableListOf<String>()
+        composeTestRule.setContent { MyApplicationTheme {
+            RoutineShareAction(rows.value) { sent.add(it) }
+        } }
+        composeTestRule.onNodeWithTag("routine_share_request").assertIsNotEnabled()
+        composeTestRule.runOnIdle {
+            rows.value = listOf(RoutineItem(17, "07:30", "Pappa", "FEED"), RoutineItem(18, "09:00", "Nanna", "SLEEP"))
+        }
+        val expected = "Routine di oggi\nOrari indicativi, da adattare alla giornata. Non sono prescrizioni.\n07:30 — Pappa\n09:00 — Nanna"
+        composeTestRule.onNodeWithTag("routine_share_request").performClick()
+        composeTestRule.onNodeWithText(expected).assertExists()
+        composeTestRule.onNodeWithTag("routine_share_cancel").performClick()
+        composeTestRule.runOnIdle { assertTrue(sent.isEmpty()) }
+        composeTestRule.onNodeWithTag("routine_share_request").performClick()
+        composeTestRule.runOnIdle { rows.value = listOf(RoutineItem(19, "12:00", "Nuovo orario", "OTHER")) }
+        composeTestRule.onNodeWithText(expected).assertExists()
+        composeTestRule.onNodeWithTag("routine_share_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(listOf(expected), sent) }
+        composeTestRule.onNodeWithTag("routine_share_preview").assertDoesNotExist()
+    }
+
+    @Test
     fun manualRoutineControlsSaveAndRequireExplicitDeleteConfirmation() {
         val rows = mutableStateOf(emptyList<RoutineItem>())
         var deleted = 0
