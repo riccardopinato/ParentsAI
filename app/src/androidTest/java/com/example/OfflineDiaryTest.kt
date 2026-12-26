@@ -71,7 +71,14 @@ class OfflineDiaryTest {
     }
 
     private fun recordDiaryEntriesOffline() {
-        compose.onNodeWithTag("onboarding_baby_name_input").performTextInput("Profilo di prova")
+        // Room emits the initial profile asynchronously. Wait for the real
+        // onboarding field, not just Compose's idle state after Activity launch.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithTag("onboarding_baby_name_input").fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("onboarding_baby_name_input")
+            .assertIsDisplayed()
+            .performTextInput("Profilo di prova")
         closeSoftKeyboard()
         compose.onNodeWithTag("onboarding_continue_button").performClick()
         compose.onNodeWithTag("onboarding_birth_date").performClick()
