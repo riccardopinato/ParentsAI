@@ -115,6 +115,59 @@ class DiaryHistoryUiTest {
     }
 
     @Test
+    fun quickDiaperDoesNotInventColorAndClearsSelectionWhenStatusChanges() {
+        val saves = mutableListOf<Triple<String, String, String>>()
+        composeTestRule.setContent { MyApplicationTheme {
+            QuickDiaperDialog({}, { status, color, notes -> saves.add(Triple(status, color, notes)) })
+        } }
+        composeTestRule.onNodeWithText("Non indicato").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+        composeTestRule.runOnIdle { assertEquals(Triple("BOTH", "", ""), saves.last()) }
+
+        composeTestRule.onNodeWithTag("quick_diaper_color").performClick()
+        composeTestRule.onNodeWithText("Marrone").performClick()
+        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+        composeTestRule.runOnIdle { assertEquals(Triple("BOTH", "Marrone", ""), saves.last()) }
+
+        composeTestRule.onNodeWithTag("quick_diaper_status_WET").performClick()
+        composeTestRule.onNodeWithTag("quick_diaper_color").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+        composeTestRule.runOnIdle { assertEquals(Triple("WET", "", ""), saves.last()) }
+
+        composeTestRule.onNodeWithTag("quick_diaper_status_DIRTY").performClick()
+        composeTestRule.onNodeWithText("Non indicato").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+        composeTestRule.runOnIdle { assertEquals(Triple("DIRTY", "", ""), saves.last()) }
+
+        composeTestRule.onNodeWithTag("quick_diaper_status_DRY").performClick()
+        composeTestRule.onNodeWithTag("quick_diaper_color").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+        composeTestRule.runOnIdle { assertEquals(Triple("DRY", "", ""), saves.last()) }
+    }
+
+    @Test
+    fun existingDiaperColorRemainsAvailableAndNoteEditPreservesIt() {
+        val entry = LogEntry(id = 7, type = "DIAPER", timestamp = 1000L,
+            diaperStatus = "WET", diaperColor = "Giallo senape", diaperNotes = "old")
+        var saved: LogEntry? = null
+        composeTestRule.setContent { MyApplicationTheme {
+            LogDetailsDialog(entry, {}, { expected, edit ->
+                assertEquals(entry, expected)
+                saved = edit.applyTo(expected)
+                DiaryLogSaveResult.SAVED
+            })
+        } }
+        composeTestRule.onNodeWithTag("diary_detail_color").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Colore registrato: Giallo senape").assertExists()
+        composeTestRule.onNodeWithTag("diary_edit_open").performClick()
+        composeTestRule.onNodeWithTag("diary_edit_color").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Giallo senape", substring = false).assertExists()
+        composeTestRule.onNodeWithTag("diary_edit_notes").performScrollTo().performTextReplacement("corrected")
+        composeTestRule.onNodeWithTag("diary_edit_save").performClick()
+        composeTestRule.runOnIdle { assertEquals(entry.copy(diaperNotes = "corrected"), saved) }
+    }
+
+    @Test
     fun typeFilterKeepsOtherRecordsAndHidesGlobalDeleteUntilReset() {
         var clearCalls = 0
         var deleteCalls = 0
