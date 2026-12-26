@@ -16,6 +16,7 @@ import com.example.data.LogEntry
 import com.example.data.DiaryLogEdit
 import com.example.data.DiaryLogSaveResult
 import com.example.data.Milestone
+import com.example.data.PhotoEntry
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -45,6 +46,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DiaryPersistenceTest {
+    @Test
+    fun confirmedPhotoDeleteRejectsChangedRowsAndPreservesOtherRowsAfterReopen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "photo-delete-${UUID.randomUUID()}"
+        val original = PhotoEntry(id = 7, localPath = "synthetic_key", timestamp = 1000L, tag = "FAMIGLIA")
+        val edited = original.copy(caption = "New caption")
+        val other = original.copy(id = 8, localPath = "synthetic_other")
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    dao.insertPhotoEntry(original)
+                    dao.insertPhotoEntry(other)
+                    dao.insertPhotoEntry(edited)
+                    assertEquals(false, dao.deleteExistingPhotoEntry(original))
+                    assertEquals(edited, dao.getPhotoEntry(edited.id))
+                    assertTrue(dao.deleteExistingPhotoEntry(edited))
+                    assertEquals(false, dao.deleteExistingPhotoEntry(edited))
+                }
+            }
+            withDatabase(context, name) { database ->
+                runBlocking { assertEquals(listOf(other), database.babyDao().getAllPhotoEntries()) }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test
     fun confirmedDeleteCannotRemoveChangedTimerOrResurrectDeletedRecord() {
         val context = ApplicationProvider.getApplicationContext<Context>()

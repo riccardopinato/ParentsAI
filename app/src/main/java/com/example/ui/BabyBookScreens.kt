@@ -1242,7 +1242,7 @@ fun PhotoBookScreen(
     photos: List<PhotoEntry>,
     onBackClick: () -> Unit,
     onAddPhoto: suspend (uri: Uri, caption: String?, tag: String) -> Boolean,
-    onDeletePhoto: (Long) -> Unit
+    onDeletePhoto: (PhotoEntry) -> Unit
 ) {
     var selectedTagFilter by remember { mutableStateOf<String?>("TUTTI") }
     var selectedPhotoDetail by remember { mutableStateOf<PhotoEntry?>(null) }
@@ -1341,7 +1341,7 @@ fun PhotoBookScreen(
             photo = ph,
             onDismiss = { selectedPhotoDetail = null },
             onDelete = {
-                onDeletePhoto(ph.id)
+                onDeletePhoto(ph)
                 selectedPhotoDetail = null
             }
         )
@@ -1442,6 +1442,8 @@ fun PhotoDetailDialog(
 ) {
     val context = LocalContext.current
     var showShareWarning by remember(photo.id) { mutableStateOf(false) }
+    var showDeleteWarning by remember(photo) { mutableStateOf(false) }
+    var deleteSubmitted by remember(photo) { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -1488,7 +1490,9 @@ fun PhotoDetailDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
-                        onClick = onDelete,
+                        onClick = { if (!deleteSubmitted) showDeleteWarning = true },
+                        enabled = !deleteSubmitted,
+                        modifier = Modifier.testTag("photo_delete_request"),
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = "Elimina")
@@ -1509,6 +1513,32 @@ fun PhotoDetailDialog(
                 }
             }
         }
+    }
+    if (showDeleteWarning) {
+        AlertDialog(
+            onDismissRequest = { showDeleteWarning = false },
+            title = { Text("Eliminare questa foto?") },
+            text = { Text("La voce sarà rimossa dal diario. La copia locale originale, se non collegata ad altri ricordi, verrà eliminata e non potrà essere recuperata dal diario.") },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteWarning = false },
+                    modifier = Modifier.testTag("photo_delete_cancel")
+                ) { Text("Annulla") }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleteSubmitted,
+                    onClick = {
+                        if (!deleteSubmitted) {
+                            deleteSubmitted = true
+                            showDeleteWarning = false
+                            onDelete()
+                        }
+                    },
+                    modifier = Modifier.testTag("photo_delete_confirm")
+                ) { Text("Elimina foto") }
+            },
+        )
     }
     if (showShareWarning) {
         AlertDialog(
