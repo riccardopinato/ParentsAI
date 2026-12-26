@@ -49,6 +49,7 @@ import coil.compose.AsyncImage
 import com.example.data.DiaryLogEdit
 import com.example.data.DiaryLogSaveResult
 import com.example.data.canEditDiaryLog
+import com.example.data.sameDiarySnapshot
 import com.example.data.BabyProfile
 import com.example.data.GenitoriAiResult
 import com.example.data.GeminiClient
@@ -402,7 +403,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                         logs = logEntries,
                         onLogClick = { selectedLogForDetails = it },
                         onDeleteLog = viewModel::deleteExistingLog,
-                        onClearAll = { viewModel.clearAllLogs() }
+                        onClearAll = viewModel::clearExistingLogs
                     )
                     HomeTab.COPILOTA -> CopilotaTab(
                         viewModel = viewModel,
@@ -2062,13 +2063,14 @@ fun RegistroTab(
     logs: List<LogEntry>,
     onLogClick: (LogEntry) -> Unit,
     onDeleteLog: suspend (LogEntry) -> Boolean,
-    onClearAll: () -> Unit
+    onClearAll: suspend (List<LogEntry>) -> Boolean
 ) {
     var deleteTarget by remember { mutableStateOf<LogEntry?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     val deleteScope = rememberCoroutineScope()
-    var showClearConfirm by remember { mutableStateOf(false) }
+    var clearSnapshot by remember { mutableStateOf<List<LogEntry>?>(null) }
+    var clearError by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedType by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedDay by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -2081,8 +2083,8 @@ fun RegistroTab(
         String.format(locale, "%02d/%02d/%04d", day % 100, day / 100 % 100, day / 10000)
     } ?: "Tutte le date"
 
-    LaunchedEffect(hasFilters) {
-        if (hasFilters) showClearConfirm = false
+    LaunchedEffect(hasFilters, deleting) {
+        if (hasFilters && !deleting) clearSnapshot = null
     }
     if (showDatePicker) {
         // The native dialog belongs to this composition. Leaving the register or
@@ -2136,7 +2138,14 @@ fun RegistroTab(
 
             if (logs.isNotEmpty() && !hasFilters) {
                 TextButton(
-                    onClick = { showClearConfirm = true },
+                    enabled = !deleting && deleteTarget == null && clearSnapshot == null,
+                    onClick = {
+                        if (!deleting && deleteTarget == null && clearSnapshot == null) {
+                            clearSnapshot = logs.toList()
+                            clearError = null
+                        }
+                    },
+                    modifier = Modifier.testTag("history_clear_request"),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = "Svuota")
@@ -2240,7 +2249,7 @@ fun RegistroTab(
                     LogItemRow(
                         log = log,
                         onClick = { onLogClick(log) },
-                        onDelete = { if (!deleting) { deleteTarget = log; deleteError = null } },
+                        onDelete = { if (!deleting && clearSnapshot == null) { deleteTarget = log; deleteError = null } },
                         zone = zone,
                         locale = locale
                     )
@@ -2291,26 +2300,46 @@ fun RegistroTab(
         )
     }
 
-    if (showClearConfirm && !hasFilters) {
+    clearSnapshot?.takeIf { !hasFilters }?.let { expected ->
+        val changed = !sameDiarySnapshot(expected, logs)
         AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("Sei sicuro?") },
-            text = { Text("Questa operazione eliminerà definitivamente tutta la cronologia dei dati registrati.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (selectedDay == null && selectedType == null) onClearAll()
-                        showClearConfirm = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Elimina")
+            onDismissRequest = { if (!deleting) clearSnapshot = null },
+            title = { Text("Svuotare il Registro?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (expected.size == 1) "Verrà eliminato definitivamente 1 evento del Registro."
+                        else "Verranno eliminati definitivamente ${expected.size} eventi del Registro.")
+                    if (expected.any { it.isSleepActive }) Text("Anche i timer in corso verranno interrotti ed eliminati.")
+                    if (changed && !deleting && clearError == null) Text("Il Registro è cambiato. Chiudi e controlla gli eventi prima di confermare di nuovo.")
+                    clearError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
+            confirmButton = {
+                Button(
+                    enabled = !deleting && !changed && clearError == null && expected.isNotEmpty(),
+                    onClick = {
+                        if (!deleting && !changed && clearError == null && expected.isNotEmpty() &&
+                            selectedDay == null && selectedType == null) {
+                            deleting = true
+                            deleteScope.launch {
+                                try {
+                                    if (onClearAll(expected)) clearSnapshot = null
+                                    else clearError = "Il Registro è cambiato. Chiudi e controlla gli eventi prima di confermare di nuovo."
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    clearError = "Esito non confermato. Chiudi e controlla il Registro."
+                                } finally { deleting = false }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("history_clear_confirm"),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Elimina") }
+            },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Annulla")
-                }
+                TextButton(enabled = !deleting, onClick = { clearSnapshot = null },
+                    modifier = Modifier.testTag("history_clear_cancel")) { Text("Annulla") }
             }
         )
     }

@@ -97,6 +97,46 @@ class DiaryPersistenceTest {
     }
 
     @Test
+    fun bulkDeletionRejectsNewOrChangedRowsAndPreservesUnrelatedTablesAfterReopen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "diary-bulk-delete-${UUID.randomUUID()}"
+        val profile = BabyProfile(name = "Fixture", birthDateTimestamp = 1000L, feedingType = "MIXED")
+        val feed = LogEntry(id = 11, type = "FEED", timestamp = 60_000L, quantityMl = 90)
+        val later = LogEntry(id = 12, type = "DIAPER", timestamp = 60_000L, diaperStatus = "WET")
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    dao.insertBabyProfile(profile)
+                    dao.insertLog(feed)
+                    val firstSnapshot = dao.getAllLogs()
+                    dao.insertLog(later)
+                    assertEquals(false, dao.clearExistingLogs(firstSnapshot))
+                    assertEquals(setOf(feed, later), dao.getAllLogs().toSet())
+                    assertTrue(dao.startSleepTimer(60_000L, "fixture"))
+                    val active = dao.getActiveSleepTimers().single()
+                    val timerSnapshot = dao.getAllLogs()
+                    assertTrue(dao.stopSleepTimer(120_000L, active.id))
+                    val completed = dao.getAllLogs()
+                    assertEquals(false, dao.clearExistingLogs(timerSnapshot))
+                    assertEquals(completed.toSet(), dao.getAllLogs().toSet())
+                    assertEquals(false, dao.clearExistingLogs(completed + completed.first()))
+                    assertEquals(false, dao.clearExistingLogs(emptyList()))
+                    assertEquals(completed.toSet(), dao.getAllLogs().toSet())
+                    assertTrue(dao.clearExistingLogs(completed.reversed()))
+                    assertEquals(false, dao.clearExistingLogs(completed))
+                }
+            }
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    assertTrue(database.babyDao().getAllLogs().isEmpty())
+                    assertEquals(profile, database.babyDao().getBabyProfile())
+                }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
     fun newDiaryStartsEmptyAndRetainsEntriesAfterDatabaseReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val databaseName = "diary-test-${UUID.randomUUID()}"

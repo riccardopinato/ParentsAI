@@ -201,7 +201,7 @@ class DiaryHistoryUiTest {
                 assertEquals(rows.value.single(), expected)
                 if (accepted) rows.value = emptyList()
                 accepted
-            }, {})
+            }, { false })
         } }
         composeTestRule.onNodeWithTag("history_delete_7").performClick()
         composeTestRule.runOnIdle { assertEquals(0, calls) }
@@ -224,6 +224,65 @@ class DiaryHistoryUiTest {
     }
 
     @Test
+    fun bulkDiaryDeletionConfirmsOnlyTheCapturedSnapshotAndReportsFailure() {
+        val first = LogEntry(id = 7, type = "SLEEP", timestamp = 60_000L, isSleepActive = true)
+        val later = LogEntry(id = 8, type = "FEED", timestamp = 120_000L, quantityMl = 90)
+        val rows = mutableStateOf(listOf(first))
+        val requests = mutableListOf<List<LogEntry>>()
+        var accepted = false
+        composeTestRule.setContent { MyApplicationTheme {
+            RegistroTab(rows.value, {}, { false }, { expected ->
+                requests.add(expected)
+                if (accepted) rows.value = emptyList()
+                accepted
+            })
+        } }
+        composeTestRule.onNodeWithTag("history_clear_request").performClick()
+        composeTestRule.onNodeWithText("Verrà eliminato definitivamente 1 evento del Registro.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Anche i timer in corso verranno interrotti ed eliminati.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_clear_cancel").performClick()
+        composeTestRule.runOnIdle { assertTrue(requests.isEmpty()) }
+
+        composeTestRule.onNodeWithTag("history_clear_request").performClick()
+        composeTestRule.runOnIdle { rows.value = listOf(later, first) }
+        composeTestRule.onNodeWithTag("history_clear_confirm").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("history_clear_cancel").performClick()
+        composeTestRule.runOnIdle { assertTrue(requests.isEmpty()) }
+
+        composeTestRule.onNodeWithTag("history_clear_request").performClick()
+        composeTestRule.runOnIdle { rows.value = listOf(first, later) }
+        composeTestRule.onNodeWithTag("history_clear_confirm").performClick()
+        composeTestRule.onNodeWithText("Il Registro è cambiato. Chiudi e controlla gli eventi prima di confermare di nuovo.").assertExists()
+        composeTestRule.onNodeWithTag("history_clear_confirm").assertIsNotEnabled()
+        composeTestRule.runOnIdle { assertEquals(listOf(listOf(later, first)), requests) }
+        composeTestRule.onNodeWithTag("history_clear_cancel").performClick()
+        composeTestRule.runOnIdle { accepted = true }
+        composeTestRule.onNodeWithTag("history_clear_request").performClick()
+        composeTestRule.onNodeWithText("Verranno eliminati definitivamente 2 eventi del Registro.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("history_clear_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(2, requests.size); assertTrue(rows.value.isEmpty()) }
+        composeTestRule.onNodeWithTag("history_clear_confirm").assertDoesNotExist()
+    }
+
+    @Test
+    fun bulkDiaryDeletionUncertainOutcomeCannotRetryAutomatically() {
+        val rows = listOf(LogEntry(id = 7, type = "FEED", timestamp = 60_000L))
+        var calls = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            RegistroTab(rows, {}, { false }, {
+                calls++
+                throw java.io.IOException("synthetic uncertain outcome")
+            })
+        } }
+        composeTestRule.onNodeWithTag("history_clear_request").performClick()
+        composeTestRule.onNodeWithTag("history_clear_confirm").performClick()
+        composeTestRule.onNodeWithText("Esito non confermato. Chiudi e controlla il Registro.").assertExists()
+        composeTestRule.onNodeWithTag("history_clear_confirm").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("history_clear_cancel").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, calls) }
+    }
+
+    @Test
     fun typeFilterKeepsOtherRecordsAndHidesGlobalDeleteUntilReset() {
         var clearCalls = 0
         var deleteCalls = 0
@@ -233,7 +292,7 @@ class DiaryHistoryUiTest {
         )
         composeTestRule.setContent {
             MyApplicationTheme {
-                RegistroTab(logs, {}, { deleteCalls++; true }, { clearCalls++ })
+                RegistroTab(logs, {}, { deleteCalls++; true }, { clearCalls++; true })
             }
         }
         composeTestRule.onNodeWithTag("history_type_FEED").performClick()
@@ -260,7 +319,7 @@ class DiaryHistoryUiTest {
         )
         composeTestRule.setContent {
             MyApplicationTheme {
-                if (shown.value) RegistroTab(logs, {}, { false }, {})
+                if (shown.value) RegistroTab(logs, {}, { false }, { false })
             }
         }
 

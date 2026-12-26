@@ -224,11 +224,10 @@ class BabyViewModel internal constructor(
         return deleted
     }
 
-    fun clearAllLogs() {
-        viewModelScope.launch {
-            repository.clearAllLogs()
-            generateDynamicInsights()
-        }
+    suspend fun clearExistingLogs(expected: List<LogEntry>): Boolean {
+        val deleted = repository.clearExistingLogs(expected)
+        if (deleted) generateDynamicInsights()
+        return deleted
     }
 
     suspend fun saveManualRoutine(expected: RoutineItem?, time: String, label: String, type: String): Boolean =
