@@ -115,7 +115,13 @@ internal fun EditDiaryLogDialog(
                         modifier = Modifier.fillMaxWidth().testTag("diary_edit_duration"))
                 }
                 if (log.type == "SLEEP" && log.sleepEndTime != null) Text("La durata misurata dal timer non viene modificata.")
-                if (log.type == "DIAPER") OutlinedTextField(color, { color = it }, label = { Text("Colore osservato (facoltativo)") }, enabled = !saving && !stale, modifier = Modifier.fillMaxWidth())
+                if (log.type == "DIAPER") OutlinedTextField(
+                    color, { color = it },
+                    label = { Text("Colore registrato (facoltativo)") },
+                    supportingText = { Text("Il valore precedente resta invariato; svuota il campo solo per rimuoverlo.") },
+                    enabled = !saving && !stale,
+                    modifier = Modifier.fillMaxWidth().testTag("diary_edit_color")
+                )
                 OutlinedTextField(notes, { notes = it }, label = { Text("Note") }, enabled = !saving && !stale, modifier = Modifier.fillMaxWidth().testTag("diary_edit_notes"))
                 if (candidate == null) Text("Seleziona un tipo valido e usa numeri interi non negativi.", color = MaterialTheme.colorScheme.error)
                 if (failed) Text("Modifica non salvata. Riprova senza perdere le correzioni.", color = MaterialTheme.colorScheme.error)

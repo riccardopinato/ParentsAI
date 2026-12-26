@@ -3796,7 +3796,8 @@ fun QuickDiaperDialog(
     onSave: (String, String, String) -> Unit
 ) {
     var status by remember { mutableStateOf("BOTH") }
-    var color by remember { mutableStateOf("Giallo senape") }
+    var color by remember { mutableStateOf("") }
+    val hasStool = status == "DIRTY" || status == "BOTH"
     var notes by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -3815,7 +3816,11 @@ fun QuickDiaperDialog(
                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(8.dp)
                                 )
-                                .clickable { status = pair.first }
+                                .clickable {
+                                    status = pair.first
+                                    if (status == "DRY" || status == "WET") color = ""
+                                }
+                                .testTag("quick_diaper_status_${pair.first}")
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -3829,31 +3834,34 @@ fun QuickDiaperDialog(
                     }
                 }
 
-                Text("Colore Feci", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                val colorsList = listOf("Giallo senape", "Verde scuro", "Marrone", "Biancastro/Grigio", "Con tracce rosse")
-                var expandedColorDropdown by remember { mutableStateOf(false) }
+                if (hasStool) {
+                    Text("Colore feci (facoltativo)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    val colorsList = listOf("", "Giallo senape", "Verde scuro", "Marrone", "Biancastro/Grigio", "Con tracce rosse")
+                    var expandedColorDropdown by remember { mutableStateOf(false) }
 
-                Box {
-                    OutlinedButton(
-                        onClick = { expandedColorDropdown = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(color)
-                    }
-                    DropdownMenu(
-                        expanded = expandedColorDropdown,
-                        onDismissRequest = { expandedColorDropdown = false }
-                    ) {
-                        colorsList.forEach { c ->
-                            DropdownMenuItem(
-                                text = { Text(c) },
-                                onClick = {
-                                    color = c
-                                    expandedColorDropdown = false
-                                }
-                            )
+                    Box {
+                        OutlinedButton(
+                            onClick = { expandedColorDropdown = true },
+                            modifier = Modifier.fillMaxWidth().testTag("quick_diaper_color")
+                        ) {
+                            Text(color.ifEmpty { "Non indicato" })
+                        }
+                        DropdownMenu(
+                            expanded = expandedColorDropdown,
+                            onDismissRequest = { expandedColorDropdown = false }
+                        ) {
+                            colorsList.forEach { c ->
+                                DropdownMenuItem(
+                                    text = { Text(c.ifEmpty { "Non indicato" }) },
+                                    onClick = {
+                                        color = c
+                                        expandedColorDropdown = false
+                                    }
+                                )
+                            }
                         }
                     }
+
                 }
 
                 OutlinedTextField(
@@ -3865,7 +3873,7 @@ fun QuickDiaperDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(status, color, notes) }) {
+            Button(onClick = { onSave(status, if (hasStool) color else "", notes) }, modifier = Modifier.testTag("quick_diaper_save")) {
                 Text("Salva")
             }
         },
@@ -4126,7 +4134,7 @@ fun LogDetailsDialog(
 
                 Text(diaryEntryDescription(log), fontWeight = FontWeight.Bold)
                 if (log.type == "DIAPER" && log.diaperColor.isNotEmpty()) {
-                    Text("Colore feci: ${log.diaperColor}")
+                    Text("Colore registrato: ${log.diaperColor}", modifier = Modifier.testTag("diary_detail_color"))
                 }
 
                 if (log.diaperNotes.isNotEmpty()) {
