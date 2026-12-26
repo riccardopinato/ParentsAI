@@ -5,12 +5,14 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.closeSoftKeyboard
@@ -108,6 +110,14 @@ class OfflineDiaryTest {
     private fun reopenDiaryOffline() {
         waitForDashboard()
         compose.onNodeWithText("Profilo di prova").assertIsDisplayed()
+        // Profile readiness does not imply that the separate Room diary flow
+        // has emitted. Return to the top of the list and await the actual
+        // persisted active timer, never a placeholder or fixed delay.
+        compose.onNodeWithTag("dashboard_list").performScrollToIndex(0)
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Nanna in corso").fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("dashboard_list").performScrollToNode(hasText("Nanna in corso"))
         compose.onNodeWithText("Nanna in corso").assertIsDisplayed()
         verifyDiary()
     }
