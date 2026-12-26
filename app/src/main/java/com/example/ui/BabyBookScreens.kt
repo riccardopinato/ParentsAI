@@ -56,6 +56,7 @@ import com.example.data.*
 import com.example.ui.theme.*
 import com.example.viewmodel.BabyViewModel
 import com.example.service.PhotoAlbumStorage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -194,10 +195,11 @@ fun GrowthScreen(
     records: List<GrowthRecord>,
     onBackClick: () -> Unit,
     onAddRecord: (timestamp: Long, weight: Double, height: Double, head: Double, note: String?) -> Unit,
-    onDeleteRecord: (Long) -> Unit
+    onDeleteRecord: suspend (GrowthRecord) -> Boolean
 ) {
     var selectedChart by remember { mutableStateOf(ChartType.WEIGHT) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var pendingDeletion by remember { mutableStateOf<GrowthRecord?>(null) }
 
     val birthDate = profile?.birthDateTimestamp ?: System.currentTimeMillis()
     val isMale = profile?.isMale ?: true
@@ -237,7 +239,8 @@ fun GrowthScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .testTag("growth_history_list"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
@@ -410,7 +413,10 @@ fun GrowthScreen(
                             }
                         }
 
-                        IconButton(onClick = { onDeleteRecord(record.id) }) {
+                        IconButton(
+                            onClick = { if (pendingDeletion == null) pendingDeletion = record },
+                            modifier = Modifier.testTag("growth_delete_request_${record.id}")
+                        ) {
                             Icon(Icons.Default.Delete, contentDescription = "Elimina record", tint = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -418,6 +424,14 @@ fun GrowthScreen(
             }
             item { Spacer(modifier = Modifier.height(40.dp)) }
         }
+    }
+
+    pendingDeletion?.let { expected ->
+        GrowthRecordDeleteDialog(
+            expected = expected,
+            onDelete = onDeleteRecord,
+            onDismiss = { pendingDeletion = null },
+        )
     }
 
     if (showAddDialog) {
@@ -684,6 +698,63 @@ fun PercentileChartCanvas(
     }
 }
 
+
+/** Confirm the displayed row only; never retry a potentially completed delete blindly. */
+@Composable
+internal fun GrowthRecordDeleteDialog(
+    expected: GrowthRecord,
+    onDelete: suspend (GrowthRecord) -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    var busy by remember(expected) { mutableStateOf(false) }
+    var error by remember(expected) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val date = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.ITALIAN).format(Date(expected.timestamp))
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Eliminare questa misurazione?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(date)
+                Text("Peso: ${expected.weightKg} kg · Altezza: ${expected.heightCm} cm · Circonferenza: ${expected.headCircumferenceCm} cm")
+                Text("La misurazione selezionata verrà eliminata dallo storico.")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            if (error == null) {
+                Button(
+                    enabled = !busy,
+                    modifier = Modifier.testTag("growth_delete_confirm"),
+                    onClick = {
+                        if (busy || error != null) return@Button
+                        busy = true
+                        scope.launch {
+                            try {
+                                if (onDelete(expected)) onDismiss()
+                                else error = "La misurazione è cambiata o non esiste più. Chiudi e verifica lo storico."
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                error = "Eliminazione non confermata. Chiudi e verifica lo storico."
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) { Text("Elimina") }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !busy,
+                modifier = Modifier.testTag("growth_delete_cancel"),
+                onClick = { if (!busy) onDismiss() }
+            ) { Text(if (error == null) "Annulla" else "Chiudi") }
+        }
+    )
+}
 
 // ==========================================
 // 2. TIMELINE OF EVOLUTIONARY MILESTONES

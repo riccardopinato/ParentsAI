@@ -17,6 +17,7 @@ import com.example.data.DiaryLogEdit
 import com.example.data.DiaryLogSaveResult
 import com.example.data.Milestone
 import com.example.data.PhotoEntry
+import com.example.data.GrowthRecord
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -46,6 +47,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DiaryPersistenceTest {
+    @Test
+    fun confirmedGrowthDeleteRejectsChangedRowsAndPreservesOtherRowsAfterReopen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "growth-delete-${UUID.randomUUID()}"
+        val original = GrowthRecord(id = 7, timestamp = 1000L, weightKg = 6.4, heightCm = 62.0, headCircumferenceCm = 39.0)
+        val edited = original.copy(note = "Updated measurement note")
+        val other = original.copy(id = 8, timestamp = 2000L)
+        try {
+            withDatabase(context, name) { database ->
+                runBlocking {
+                    val dao = database.babyDao()
+                    dao.insertGrowthRecord(original)
+                    dao.insertGrowthRecord(other)
+                    dao.insertGrowthRecord(edited)
+                    assertEquals(false, dao.deleteExistingGrowthRecord(original))
+                    assertEquals(edited, dao.getGrowthRecord(edited.id))
+                    assertEquals(false, dao.deleteExistingGrowthRecord(edited.copy(id = 0)))
+                    assertTrue(dao.deleteExistingGrowthRecord(edited))
+                    assertEquals(false, dao.deleteExistingGrowthRecord(edited))
+                }
+            }
+            withDatabase(context, name) { database ->
+                runBlocking { assertEquals(listOf(other), database.babyDao().getAllGrowthRecords()) }
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test
     fun confirmedPhotoDeleteRejectsChangedRowsAndPreservesOtherRowsAfterReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -179,8 +179,18 @@ interface BabyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertGrowthRecord(record: GrowthRecord)
 
+    @Query("SELECT * FROM growth_records WHERE id = :id")
+    suspend fun getGrowthRecord(id: Long): GrowthRecord?
+
     @Query("DELETE FROM growth_records WHERE id = :id")
-    suspend fun deleteGrowthRecordById(id: Long)
+    suspend fun deleteGrowthRecordById(id: Long): Int
+
+    /** Delete only the unchanged measurement explicitly confirmed by the caregiver. */
+    @Transaction
+    suspend fun deleteExistingGrowthRecord(expected: GrowthRecord): Boolean {
+        if (expected.id <= 0L || getGrowthRecord(expected.id) != expected) return false
+        return deleteGrowthRecordById(expected.id) == 1
+    }
 
     @Query("DELETE FROM growth_records")
     suspend fun clearAllGrowthRecords()
