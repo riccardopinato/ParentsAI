@@ -236,17 +236,41 @@ class BabyViewModel internal constructor(
     }
 
     private suspend fun persistSleepWrite(operation: suspend () -> Boolean): Boolean {
-        return viewModelScope.async {
+        val caller = currentCoroutineContext()[Job]
+        val owner = Any()
+        val deliveryLock = Any()
+        var detached = false
+        var committedAwaitingDelivery = false
+        val write = viewModelScope.async {
             // A replacement dialog after rotation must not queue a duplicate write.
-            if (!sleepWriteGate.tryLock()) return@async false
+            if (!sleepWriteGate.tryLock(owner)) return@async false
+            var deliveryOwnsGate = false
             try {
-                // No further sleep writes after an uncertain result until the owner
+                // A cancelled caller whose operation has not started cannot create a row.
+                if (synchronized(deliveryLock) { detached || caller?.isActive == false }) {
+                    return@async false
+                }
+                // No further guarded diary writes after an uncertain result until the owner
                 // has explicitly reviewed the Register. Checking inside the mutex
                 // closes the gap between a prior failure and a replacement dialog.
                 if (_sleepWriteNotice.value != null) return@async false
                 val confirmed = operation()
-                if (confirmed) generateDynamicInsights()
-                else reportUnresolvedSleepWrite("Timer cambiato. Verifica lo storico prima di riprovare.")
+                if (confirmed) {
+                    generateDynamicInsights()
+                    synchronized(deliveryLock) {
+                        if (detached || caller?.isActive == false) {
+                            reportUnresolvedSleepWrite("Salvataggio completato mentre la schermata era chiusa. Verifica lo storico prima di un nuovo inserimento.")
+                        } else {
+                            // Keep the gate until the caller consumes the successful receipt
+                            // or cancels. Otherwise cancellation between commit and await
+                            // resumption could admit an unreviewed duplicate.
+                            committedAwaitingDelivery = true
+                            deliveryOwnsGate = true
+                        }
+                    }
+                } else {
+                    reportUnresolvedSleepWrite("Timer cambiato. Verifica lo storico prima di riprovare.")
+                }
                 confirmed
             } catch (e: CancellationException) {
                 throw e
@@ -255,9 +279,39 @@ class BabyViewModel internal constructor(
                 reportUnresolvedSleepWrite("Salvataggio non confermato. Verifica lo storico prima di riprovare.")
                 throw e
             } finally {
-                sleepWriteGate.unlock()
+                if (!deliveryOwnsGate) sleepWriteGate.unlock(owner)
             }
-        }.await()
+        }
+        var delivered = false
+        try {
+            val result = write.await()
+            currentCoroutineContext().ensureActive()
+            delivered = true
+            return result
+        } finally {
+            synchronized(deliveryLock) {
+                detached = !delivered
+                if (committedAwaitingDelivery) {
+                    if (detached) {
+                        reportUnresolvedSleepWrite("Salvataggio completato mentre la schermata era chiusa. Verifica lo storico prima di un nuovo inserimento.")
+                    }
+                    committedAwaitingDelivery = false
+                    sleepWriteGate.unlock(owner)
+                }
+            }
+        }
+    }
+
+    // Quick feed shares the existing sleep confirmation/uncertainty fence.
+    suspend fun persistQuickFeed(feedType: String, ml: Int, mins: Int, notes: String): Boolean {
+        val timestamp = System.currentTimeMillis()
+        return persistSleepWrite {
+            repository.insertLog(LogEntry(
+                type = "FEED", timestamp = timestamp, quantityMl = ml,
+                durationMins = mins, feedType = feedType, diaperNotes = notes,
+            ))
+            true
+        }
     }
 
     suspend fun persistSleepStart(notes: String): Boolean {

@@ -20,6 +20,10 @@ import com.example.data.PhotoEntry
 import com.example.data.GrowthRecord
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlin.coroutines.CoroutineContext
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -232,6 +236,11 @@ class DiaryPersistenceTest {
             val row = dao.getAllLogs().single()
             assertTrue(row.isSleepActive)
             assertEquals("submitted before rotation", row.diaperNotes)
+            val notice = requireNotNull(viewModel.sleepWriteNotice.first { it != null })
+            assertTrue(notice.message.contains("Salvataggio completato"))
+            assertEquals(false, viewModel.persistManualSleep(30, "duplicate after detached success"))
+            assertEquals(1, dao.getAllLogs().size)
+            viewModel.acknowledgeSleepWriteNotice(notice)
             assertNull(viewModel.sleepWriteNotice.value)
         } finally {
             viewModel.viewModelScope.cancel()
@@ -313,6 +322,209 @@ class DiaryPersistenceTest {
             assertTrue(viewModel.persistManualSleep(20, "new reviewed record"))
             assertEquals(2, inserts)
             assertEquals(setOf("original notes", "new reviewed record"), dao.getAllLogs().map { it.diaperNotes }.toSet())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class PausedUiDispatcher : CoroutineDispatcher() {
+        val enqueued = CompletableDeferred<Unit>()
+        private val queue = ConcurrentLinkedQueue<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            queue.add(block)
+            enqueued.complete(Unit)
+        }
+        fun resumeAll() {
+            while (true) (queue.poll() ?: return).run()
+        }
+    }
+
+    @Test
+    fun committedQuickFeedReceiptCancellationRecordsReviewBeforeReleasingGate() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val viewModel = BabyViewModel(application, BabyRepository(dao))
+        val paused = PausedUiDispatcher()
+        val waiter = launch(paused, start = CoroutineStart.UNDISPATCHED) {
+            viewModel.persistQuickFeed("BOTTLE", 120, 0, "committed before UI resumed")
+        }
+        try {
+            // The ViewModel has completed successfully and queued the awaiting UI.
+            // That UI is deliberately not allowed to resume/acknowledge the receipt.
+            paused.enqueued.await()
+            assertEquals("committed before UI resumed", dao.getAllLogs().single().diaperNotes)
+            assertNull(viewModel.sleepWriteNotice.value)
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "premature duplicate"))
+            waiter.cancel()
+            paused.resumeAll()
+            waiter.join()
+            val notice = requireNotNull(viewModel.sleepWriteNotice.value)
+            assertTrue(notice.message.contains("Salvataggio completato"))
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "unreviewed duplicate"))
+            assertEquals(1, dao.getAllLogs().size)
+            viewModel.acknowledgeSleepWriteNotice(notice)
+            assertTrue(viewModel.persistManualSleep(20, "intentional reviewed record"))
+            assertEquals(2, dao.getAllLogs().size)
+        } finally {
+            waiter.cancel()
+            paused.resumeAll()
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun successfulDetachedQuickFeedRequiresReviewBeforeAnotherGuardedWrite() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var inserts = 0
+        val delayed = object : BabyDao by dao {
+            override suspend fun insertLog(entry: LogEntry) {
+                inserts++
+                if (inserts == 1) {
+                    entered.complete(Unit)
+                    release.await()
+                }
+                dao.insertLog(entry)
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val uiWaiter = launch { viewModel.persistQuickFeed("BOTTLE", 120, 0, "detached feed") }
+            entered.await()
+            uiWaiter.cancelAndJoin()
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "duplicate"))
+            release.complete(Unit)
+            val notice = requireNotNull(viewModel.sleepWriteNotice.first { it != null })
+            assertTrue(notice.message.contains("Salvataggio completato"))
+            assertEquals("detached feed", dao.getAllLogs().single().diaperNotes)
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "duplicate"))
+            assertEquals(false, viewModel.persistManualSleep(30, "blocked until review"))
+            assertEquals(1, inserts)
+            viewModel.acknowledgeSleepWriteNotice(notice)
+            assertTrue(viewModel.persistQuickFeed("BREAST", 0, 15, "intentional next feed"))
+            assertEquals(2, inserts)
+            assertEquals(setOf("detached feed", "intentional next feed"), dao.getAllLogs().map { it.diaperNotes }.toSet())
+            assertNull(viewModel.sleepWriteNotice.value)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun cancelledUnstartedAndDeniedQuickFeedNeverCreateReviewNotice() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delayed = object : BabyDao by dao {
+            override suspend fun insertLog(entry: LogEntry) {
+                entered.complete(Unit)
+                release.await()
+                dao.insertLog(entry)
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val unstarted = launch(start = CoroutineStart.UNDISPATCHED) {
+                viewModel.persistQuickFeed("BOTTLE", 120, 0, "never started")
+            }
+            unstarted.cancelAndJoin()
+            testScheduler.runCurrent()
+            assertEquals(false, entered.isCompleted)
+            assertTrue(dao.getAllLogs().isEmpty())
+            assertNull(viewModel.sleepWriteNotice.value)
+
+            val accepted = async { viewModel.persistQuickFeed("BOTTLE", 120, 0, "visible feed") }
+            entered.await()
+            val paused = PausedUiDispatcher()
+            val denied = launch(paused, start = CoroutineStart.UNDISPATCHED) {
+                viewModel.persistQuickFeed("BOTTLE", 120, 0, "never admitted")
+            }
+            try {
+                // Receipt is ready (tryLock denied), but the UI cannot consume it yet.
+                paused.enqueued.await()
+                denied.cancel()
+                paused.resumeAll()
+                denied.join()
+                assertNull(viewModel.sleepWriteNotice.value)
+            } finally {
+                denied.cancel()
+                paused.resumeAll()
+            }
+            release.complete(Unit)
+            assertTrue(accepted.await())
+            assertEquals("visible feed", dao.getAllLogs().single().diaperNotes)
+            assertNull(viewModel.sleepWriteNotice.value)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun committedQuickFeedAfterUiCancellationBlocksDuplicateAndSleepUntilExplicitReview() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var inserts = 0
+        val delayed = object : BabyDao by dao {
+            override suspend fun insertLog(entry: LogEntry) {
+                inserts++
+                if (inserts == 1) {
+                    entered.complete(Unit)
+                    release.await()
+                    dao.insertLog(entry)
+                    throw IOException("fixture commit succeeded but caller saw failure")
+                }
+                dao.insertLog(entry)
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val uiWaiter = launch { viewModel.persistQuickFeed("BOTTLE", 120, 0, "original feed notes") }
+            entered.await()
+            uiWaiter.cancelAndJoin()
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "original feed notes"))
+            assertEquals(false, viewModel.persistManualSleep(30, "blocked while feed persists"))
+            release.complete(Unit)
+            val notice = requireNotNull(viewModel.sleepWriteNotice.first { it != null })
+            val feed = dao.getAllLogs().single()
+            assertEquals("FEED", feed.type)
+            assertEquals("BOTTLE", feed.feedType)
+            assertEquals(120, feed.quantityMl)
+            assertEquals(0, feed.durationMins)
+            assertEquals("original feed notes", feed.diaperNotes)
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "original feed notes"))
+            assertEquals(false, viewModel.persistManualSleep(30, "blocked until review"))
+            assertEquals(1, inserts)
+            assertEquals(1, dao.getAllLogs().size)
+            viewModel.acknowledgeSleepWriteNotice(notice.copy(sequence = notice.sequence - 1))
+            assertEquals(false, viewModel.persistManualSleep(30, "stale acknowledgement"))
+            viewModel.acknowledgeSleepWriteNotice(notice)
+            assertNull(viewModel.sleepWriteNotice.value)
+            assertTrue(viewModel.persistManualSleep(20, "intentional reviewed sleep"))
+            assertEquals(2, inserts)
+            assertEquals(setOf("FEED", "SLEEP"), dao.getAllLogs().map { it.type }.toSet())
+            assertEquals(setOf("original feed notes", "intentional reviewed sleep"),
+                dao.getAllLogs().map { it.diaperNotes }.toSet())
         } finally {
             viewModel.viewModelScope.cancel()
             database.close()

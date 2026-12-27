@@ -436,9 +436,12 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
             when (showAddLogDialog) {
                 "FEED" -> QuickFeedDialog(
                     onDismiss = { showAddLogDialog = null },
-                    onSave = { feedType, ml, mins, notes ->
-                        viewModel.addFeed(quantityMl = ml, feedType = feedType, durationMins = mins, notes = notes)
+                    onSave = viewModel::persistQuickFeed,
+                    unresolvedNotice = sleepWriteNotice?.message,
+                    onReviewHistory = {
                         showAddLogDialog = null
+                        currentTab = HomeTab.REGISTRO
+                        currentSubScreen = SubScreen.NONE
                     }
                 )
                 "SLEEP" -> QuickSleepDialog(
@@ -3633,15 +3636,23 @@ fun PremiumTab(
 @Composable
 fun QuickFeedDialog(
     onDismiss: () -> Unit,
-    onSave: (feedType: String, ml: Int, mins: Int, notes: String) -> Unit
+    onSave: suspend (feedType: String, ml: Int, mins: Int, notes: String) -> Boolean,
+    unresolvedNotice: String? = null,
+    onReviewHistory: (() -> Unit)? = null
 ) {
     var feedType by remember { mutableStateOf("BOTTLE") } // "BREAST" or "BOTTLE"
     var mlAmount by remember { mutableStateOf(120f) }
     var durationMins by remember { mutableStateOf(15f) }
     var notes by remember { mutableStateOf("") }
 
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentFailure = unresolvedNotice ?: failure
+    val canSubmit = !busy && currentFailure == null
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(
                 "Registra Poppata 🍼",
@@ -3652,7 +3663,7 @@ fun QuickFeedDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             ) {
                 // Selector for feedType
                 Text("Tipo di Allattamento", fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -3669,7 +3680,7 @@ fun QuickFeedDialog(
                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .clickable { feedType = pair.first }
+                                .clickable(enabled = canSubmit) { feedType = pair.first }
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -3689,6 +3700,7 @@ fun QuickFeedDialog(
                     Slider(
                         value = durationMins,
                         onValueChange = { durationMins = it },
+                        enabled = canSubmit,
                         valueRange = 1f..60f,
                         steps = 58
                     )
@@ -3698,6 +3710,7 @@ fun QuickFeedDialog(
                     Slider(
                         value = mlAmount,
                         onValueChange = { mlAmount = it },
+                        enabled = canSubmit,
                         valueRange = 20f..300f,
                         steps = 28
                     )
@@ -3715,7 +3728,7 @@ fun QuickFeedDialog(
                                         if (mlAmount.toInt() == amount) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                         shape = RoundedCornerShape(8.dp)
                                     )
-                                    .clickable { mlAmount = amount.toFloat() }
+                                    .clickable(enabled = canSubmit) { mlAmount = amount.toFloat() }
                                     .padding(vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -3733,31 +3746,57 @@ fun QuickFeedDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
+                    enabled = canSubmit,
                     label = { Text("Note o reazione") },
                     placeholder = { Text("es. bevuto molto volentieri") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("quick_feed_notes"),
                     shape = RoundedCornerShape(12.dp)
                 )
+                currentFailure?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("quick_feed_failure"))
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    onSave(
-                        feedType,
-                        if (feedType == "BOTTLE") mlAmount.toInt() else 0,
-                        if (feedType == "BREAST") durationMins.toInt() else 0,
-                        notes
-                    )
+                    if (busy || failure != null || unresolvedNotice != null) return@Button
+                    val submittedType = feedType
+                    val submittedMl = if (feedType == "BOTTLE") mlAmount.toInt() else 0
+                    val submittedMins = if (feedType == "BREAST") durationMins.toInt() else 0
+                    val submittedNotes = notes
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (onSave(submittedType, submittedMl, submittedMins, submittedNotes)) {
+                                onDismiss()
+                                return@launch
+                            }
+                            failure = "Salvataggio già in corso o da verificare. Chiudi e verifica lo storico."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failure = "Salvataggio non confermato. Chiudi e verifica lo storico prima di riprovare."
+                        }
+                        busy = false
+                    }
                 },
+                enabled = canSubmit,
+                modifier = Modifier.testTag("quick_feed_submit"),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Salva")
+                Text(if (busy) "Salvataggio…" else "Salva")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annulla")
+            TextButton(
+                onClick = { if (currentFailure != null && onReviewHistory != null)
+                    onReviewHistory() else onDismiss() },
+                enabled = !busy,
+                modifier = Modifier.testTag("quick_feed_close")
+            ) {
+                Text(if (currentFailure == null) "Annulla" else if (onReviewHistory != null) "Apri Registro" else "Chiudi")
             }
         }
     )

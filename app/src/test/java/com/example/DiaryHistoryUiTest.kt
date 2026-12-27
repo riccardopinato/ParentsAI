@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import com.example.data.LogEntry
 import com.example.data.GrowthRecord
 import com.example.data.Milestone
@@ -286,6 +287,58 @@ class DiaryHistoryUiTest {
         composeTestRule.onNodeWithTag("diary_edit_close_stale").performClick()
         composeTestRule.onNodeWithTag("diary_edit_open").assertDoesNotExist()
         composeTestRule.runOnIdle { assertFalse(shown.value); assertEquals(1, attempts) }
+    }
+
+    @Test
+    fun quickFeedClosesOnlyAfterConfirmedPersistenceAndKeepsSingleSubmission() {
+        val shown = mutableStateOf(true)
+        val completion = CompletableDeferred<Boolean>()
+        val submissions = mutableListOf<List<Any>>()
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) QuickFeedDialog({ shown.value = false }, { type, ml, mins, notes ->
+                submissions.add(listOf(type, ml, mins, notes))
+                completion.await()
+            })
+        } }
+        composeTestRule.onNodeWithTag("quick_feed_notes").performScrollTo().performTextInput("submitted feed")
+        composeTestRule.onNodeWithTag("quick_feed_submit").performClick()
+        composeTestRule.onNodeWithTag("quick_feed_submit").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("quick_feed_close").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("quick_feed_notes").assertIsNotEnabled()
+        composeTestRule.runOnIdle {
+            assertTrue(shown.value)
+            assertEquals(listOf(listOf("BOTTLE", 120, 0, "submitted feed")), submissions)
+            completion.complete(true)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { assertFalse(shown.value); assertEquals(1, submissions.size) }
+    }
+
+    @Test
+    fun quickFeedUncertainOutcomeRetainsNotesAndOffersReviewInsteadOfRetry() {
+        val shown = mutableStateOf(true)
+        val completion = CompletableDeferred<Boolean>()
+        val notice = mutableStateOf<String?>(null)
+        var calls = 0
+        var reviewed = false
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) QuickFeedDialog({ shown.value = false }, { _, _, _, _ ->
+                calls++
+                completion.await()
+            }, unresolvedNotice = notice.value, onReviewHistory = { reviewed = true; shown.value = false })
+        } }
+        composeTestRule.onNodeWithTag("quick_feed_notes").performScrollTo().performTextInput("retain feed notes")
+        composeTestRule.onNodeWithTag("quick_feed_submit").performClick()
+        composeTestRule.runOnIdle {
+            notice.value = "Salvataggio non confermato. Verifica lo storico prima di riprovare."
+            completion.complete(false)
+        }
+        composeTestRule.onNodeWithTag("quick_feed_failure").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_feed_notes").assertTextContains("retain feed notes")
+        composeTestRule.onNodeWithTag("quick_feed_submit").assertIsNotEnabled()
+        composeTestRule.runOnIdle { assertTrue(shown.value); assertEquals(1, calls) }
+        composeTestRule.onNodeWithTag("quick_feed_close").performClick()
+        composeTestRule.runOnIdle { assertTrue(reviewed); assertFalse(shown.value); assertEquals(1, calls) }
     }
 
     @Test
