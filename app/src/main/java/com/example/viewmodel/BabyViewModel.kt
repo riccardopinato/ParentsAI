@@ -523,9 +523,8 @@ class BabyViewModel internal constructor(
         }
     }
 
-    fun deleteMilestone(expected: Milestone) = viewModelScope.launch {
-        mutateExistingMilestone { repository.deleteExistingMilestone(expected) }
-    }
+    suspend fun deleteMilestone(expected: Milestone): Boolean =
+        repository.deleteExistingMilestone(expected)
 
     fun updateMilestone(expected: Milestone, edited: Milestone) = viewModelScope.launch {
         mutateExistingMilestone { repository.saveExistingMilestone(expected, edited) }
