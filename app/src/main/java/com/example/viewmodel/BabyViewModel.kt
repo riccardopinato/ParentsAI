@@ -302,13 +302,35 @@ class BabyViewModel internal constructor(
         }
     }
 
-    // Quick feed shares the existing sleep confirmation/uncertainty fence.
+    // Quick diary entries share the existing sleep confirmation/uncertainty fence.
     suspend fun persistQuickFeed(feedType: String, ml: Int, mins: Int, notes: String): Boolean {
         val timestamp = System.currentTimeMillis()
         return persistSleepWrite {
             repository.insertLog(LogEntry(
                 type = "FEED", timestamp = timestamp, quantityMl = ml,
                 durationMins = mins, feedType = feedType, diaperNotes = notes,
+            ))
+            true
+        }
+    }
+
+    suspend fun persistQuickDiaper(status: String, color: String, notes: String): Boolean {
+        val timestamp = System.currentTimeMillis()
+        return persistSleepWrite {
+            repository.insertLog(LogEntry(
+                type = "DIAPER", timestamp = timestamp, diaperStatus = status,
+                diaperColor = color, diaperNotes = notes,
+            ))
+            true
+        }
+    }
+
+    suspend fun persistQuickSolid(pappaType: String, ml: Int, notes: String): Boolean {
+        val timestamp = System.currentTimeMillis()
+        return persistSleepWrite {
+            repository.insertLog(LogEntry(
+                type = "SOLID", timestamp = timestamp, pappaType = pappaType,
+                quantityMl = ml, diaperNotes = notes,
             ))
             true
         }

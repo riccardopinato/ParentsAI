@@ -533,6 +533,113 @@ class DiaryPersistenceTest {
     }
 
     @Test
+    fun detachedUncertainDiaperBlocksOtherQuickTypesUntilReviewThenSolidPersists() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var inserts = 0
+        val delayed = object : BabyDao by dao {
+            override suspend fun insertLog(entry: LogEntry) {
+                inserts++
+                if (inserts == 1) {
+                    entered.complete(Unit)
+                    release.await()
+                    dao.insertLog(entry)
+                    throw IOException("fixture diaper committed before observed failure")
+                }
+                dao.insertLog(entry)
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val waiter = launch { viewModel.persistQuickDiaper("BOTH", "Marrone", "diaper notes") }
+            entered.await()
+            waiter.cancelAndJoin()
+            assertEquals(false, viewModel.persistQuickSolid("PUREE", 100, "blocked meal"))
+            release.complete(Unit)
+            val notice = requireNotNull(viewModel.sleepWriteNotice.first { it != null })
+            assertTrue(notice.message.contains("Salvataggio non confermato"))
+            val diaper = dao.getAllLogs().single()
+            assertEquals("DIAPER", diaper.type)
+            assertEquals("BOTH", diaper.diaperStatus)
+            assertEquals("Marrone", diaper.diaperColor)
+            assertEquals("diaper notes", diaper.diaperNotes)
+            assertEquals(false, viewModel.persistQuickDiaper("BOTH", "Marrone", "diaper notes"))
+            assertEquals(false, viewModel.persistQuickSolid("PUREE", 100, "blocked meal"))
+            assertEquals(false, viewModel.persistQuickFeed("BOTTLE", 120, 0, "blocked feed"))
+            assertEquals(false, viewModel.persistManualSleep(30, "blocked sleep"))
+            assertEquals(1, inserts)
+            assertEquals(1, dao.getAllLogs().size)
+            viewModel.acknowledgeSleepWriteNotice(notice.copy(sequence = notice.sequence - 1))
+            assertEquals(false, viewModel.persistQuickSolid("PUREE", 100, "still blocked"))
+            viewModel.acknowledgeSleepWriteNotice(notice)
+            assertTrue(viewModel.persistQuickSolid("PIECES", 150, "reviewed meal"))
+            assertEquals(2, inserts)
+            val rows = dao.getAllLogs()
+            assertEquals(2, rows.size)
+            val meal = rows.single { it.type == "SOLID" }
+            assertEquals("PIECES", meal.pappaType)
+            assertEquals(150, meal.quantityMl)
+            assertEquals("reviewed meal", meal.diaperNotes)
+            assertEquals(diaper, rows.single { it.type == "DIAPER" })
+            assertNull(viewModel.sleepWriteNotice.value)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun successfulDetachedSolidReceiptBlocksReplacementUntilExplicitReview() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val viewModel = BabyViewModel(application, BabyRepository(dao))
+        val paused = PausedUiDispatcher()
+        val waiter = launch(paused, start = CoroutineStart.UNDISPATCHED) {
+            viewModel.persistQuickSolid("PUREE", 100, "committed meal")
+        }
+        try {
+            paused.enqueued.await()
+            val meal = dao.getAllLogs().single()
+            assertEquals("SOLID", meal.type)
+            assertEquals("PUREE", meal.pappaType)
+            assertEquals(100, meal.quantityMl)
+            assertEquals("committed meal", meal.diaperNotes)
+            assertEquals(false, viewModel.persistQuickSolid("PUREE", 100, "premature duplicate"))
+            waiter.cancel()
+            paused.resumeAll()
+            waiter.join()
+            val notice = requireNotNull(viewModel.sleepWriteNotice.value)
+            assertTrue(notice.message.contains("Salvataggio completato"))
+            assertEquals(false, viewModel.persistQuickSolid("PUREE", 100, "unreviewed duplicate"))
+            assertEquals(false, viewModel.persistQuickDiaper("WET", "", "blocked diaper"))
+            assertEquals(1, dao.getAllLogs().size)
+            viewModel.acknowledgeSleepWriteNotice(notice)
+            assertTrue(viewModel.persistQuickDiaper("WET", "", "reviewed diaper"))
+            val rows = dao.getAllLogs()
+            assertEquals(meal, rows.single { it.type == "SOLID" })
+            val diaper = rows.single { it.type == "DIAPER" }
+            assertEquals("WET", diaper.diaperStatus)
+            assertEquals("", diaper.diaperColor)
+            assertEquals("reviewed diaper", diaper.diaperNotes)
+            assertEquals(2, rows.size)
+            assertNull(viewModel.sleepWriteNotice.value)
+        } finally {
+            waiter.cancel()
+            paused.resumeAll()
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun concurrentStartPersistsExactlyOneActiveTimer() = runTest {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val name = "nanna-race-${UUID.randomUUID()}"

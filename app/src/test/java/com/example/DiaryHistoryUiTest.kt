@@ -344,32 +344,113 @@ class DiaryHistoryUiTest {
     @Test
     fun quickDiaperDoesNotInventColorAndClearsSelectionWhenStatusChanges() {
         val saves = mutableListOf<Triple<String, String, String>>()
+        val shown = mutableStateOf(true)
         composeTestRule.setContent { MyApplicationTheme {
-            QuickDiaperDialog({}, { status, color, notes -> saves.add(Triple(status, color, notes)) })
+            if (shown.value) QuickDiaperDialog({ shown.value = false }, { status, color, notes ->
+                saves.add(Triple(status, color, notes))
+                true
+            })
         } }
+        fun saveAndReopen(expected: Triple<String, String, String>) {
+            composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.runOnIdle {
+                assertEquals(expected, saves.last())
+                assertFalse(shown.value)
+                shown.value = true
+            }
+        }
         composeTestRule.onNodeWithText("Non indicato").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
-        composeTestRule.runOnIdle { assertEquals(Triple("BOTH", "", ""), saves.last()) }
+        saveAndReopen(Triple("BOTH", "", ""))
 
         composeTestRule.onNodeWithTag("quick_diaper_color").performClick()
         composeTestRule.onNodeWithText("Marrone").performClick()
-        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
-        composeTestRule.runOnIdle { assertEquals(Triple("BOTH", "Marrone", ""), saves.last()) }
+        saveAndReopen(Triple("BOTH", "Marrone", ""))
 
+        // Preserve the original within-dialog transition from stored color to
+        // WET, and prove that returning to DIRTY cannot resurrect that color.
+        composeTestRule.onNodeWithTag("quick_diaper_color").performClick()
+        composeTestRule.onNodeWithText("Marrone").performClick()
         composeTestRule.onNodeWithTag("quick_diaper_status_WET").performClick()
         composeTestRule.onNodeWithTag("quick_diaper_color").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
-        composeTestRule.runOnIdle { assertEquals(Triple("WET", "", ""), saves.last()) }
+        composeTestRule.onNodeWithTag("quick_diaper_status_DIRTY").performClick()
+        composeTestRule.onNodeWithText("Non indicato").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_diaper_status_WET").performClick()
+        composeTestRule.onNodeWithTag("quick_diaper_color").assertDoesNotExist()
+        saveAndReopen(Triple("WET", "", ""))
 
         composeTestRule.onNodeWithTag("quick_diaper_status_DIRTY").performClick()
         composeTestRule.onNodeWithText("Non indicato").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
-        composeTestRule.runOnIdle { assertEquals(Triple("DIRTY", "", ""), saves.last()) }
+        saveAndReopen(Triple("DIRTY", "", ""))
 
         composeTestRule.onNodeWithTag("quick_diaper_status_DRY").performClick()
         composeTestRule.onNodeWithTag("quick_diaper_color").assertDoesNotExist()
         composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
-        composeTestRule.runOnIdle { assertEquals(Triple("DRY", "", ""), saves.last()) }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle {
+            assertEquals(Triple("DRY", "", ""), saves.last())
+            assertEquals(listOf(Triple("BOTH", "", ""), Triple("BOTH", "Marrone", ""),
+                Triple("WET", "", ""), Triple("DIRTY", "", ""), Triple("DRY", "", "")), saves)
+            assertFalse(shown.value)
+        }
+    }
+
+    @Test
+    fun quickDiaperClosesOnlyAfterConfirmedPersistenceAndDisablesControls() {
+        val shown = mutableStateOf(true)
+        val completion = CompletableDeferred<Boolean>()
+        val submissions = mutableListOf<Triple<String, String, String>>()
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) QuickDiaperDialog({ shown.value = false }, { status, color, notes ->
+                submissions.add(Triple(status, color, notes))
+                completion.await()
+            })
+        } }
+        composeTestRule.onNodeWithTag("quick_diaper_notes").performScrollTo().performTextInput("submitted diaper")
+        composeTestRule.onNodeWithTag("quick_diaper_save").performClick()
+        composeTestRule.onNodeWithTag("quick_diaper_save").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("quick_diaper_notes").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("quick_diaper_close").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("quick_diaper_status_WET").assertIsNotEnabled()
+        composeTestRule.runOnIdle {
+            assertTrue(shown.value)
+            assertEquals(listOf(Triple("BOTH", "", "submitted diaper")), submissions)
+            completion.complete(true)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { assertFalse(shown.value); assertEquals(1, submissions.size) }
+    }
+
+    @Test
+    fun quickSolidUncertainOutcomeRetainsNotesAndOffersReviewInsteadOfRetry() {
+        val shown = mutableStateOf(true)
+        val completion = CompletableDeferred<Boolean>()
+        val notice = mutableStateOf<String?>(null)
+        val submissions = mutableListOf<Triple<String, Int, String>>()
+        var reviewed = false
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) QuickSolidDialog({ shown.value = false }, { type, ml, notes ->
+                submissions.add(Triple(type, ml, notes))
+                completion.await()
+            }, unresolvedNotice = notice.value, onReviewHistory = { reviewed = true; shown.value = false })
+        } }
+        composeTestRule.onNodeWithTag("quick_solid_notes").performScrollTo().performTextInput("retain meal notes")
+        composeTestRule.onNodeWithTag("quick_solid_save").performClick()
+        composeTestRule.onNodeWithTag("quick_solid_save").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("quick_solid_close").assertIsNotEnabled()
+        composeTestRule.runOnIdle {
+            notice.value = "Salvataggio non confermato. Verifica lo storico prima di riprovare."
+            completion.complete(false)
+        }
+        composeTestRule.onNodeWithTag("quick_solid_failure").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_solid_notes").assertTextContains("retain meal notes")
+        composeTestRule.onNodeWithTag("quick_solid_save").assertIsNotEnabled()
+        composeTestRule.runOnIdle {
+            assertTrue(shown.value)
+            assertEquals(listOf(Triple("PUREE", 100, "retain meal notes")), submissions)
+        }
+        composeTestRule.onNodeWithTag("quick_solid_close").performClick()
+        composeTestRule.runOnIdle { assertTrue(reviewed); assertFalse(shown.value); assertEquals(1, submissions.size) }
     }
 
     @Test

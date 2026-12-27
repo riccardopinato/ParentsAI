@@ -459,16 +459,22 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                 )
                 "DIAPER" -> QuickDiaperDialog(
                     onDismiss = { showAddLogDialog = null },
-                    onSave = { status, color, notes ->
-                        viewModel.addDiaper(status, color, notes)
+                    onSave = viewModel::persistQuickDiaper,
+                    unresolvedNotice = sleepWriteNotice?.message,
+                    onReviewHistory = {
                         showAddLogDialog = null
+                        currentTab = HomeTab.REGISTRO
+                        currentSubScreen = SubScreen.NONE
                     }
                 )
                 "SOLID" -> QuickSolidDialog(
                     onDismiss = { showAddLogDialog = null },
-                    onSave = { pappaType, ml, notes ->
-                        viewModel.addSolid(pappaType = pappaType, quantityMl = ml, notes = notes)
+                    onSave = viewModel::persistQuickSolid,
+                    unresolvedNotice = sleepWriteNotice?.message,
+                    onReviewHistory = {
                         showAddLogDialog = null
+                        currentTab = HomeTab.REGISTRO
+                        currentSubScreen = SubScreen.NONE
                     }
                 )
                 "PROFILE" -> EditProfileDialog(
@@ -4064,18 +4070,27 @@ fun QuickSleepDialog(
 @Composable
 fun QuickDiaperDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
+    onSave: suspend (String, String, String) -> Boolean,
+    unresolvedNotice: String? = null,
+    onReviewHistory: (() -> Unit)? = null
 ) {
     var status by remember { mutableStateOf("BOTH") }
     var color by remember { mutableStateOf("") }
     val hasStool = status == "DIRTY" || status == "BOTH"
     var notes by remember { mutableStateOf("") }
 
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentFailure = unresolvedNotice ?: failure
+    val canSubmit = !busy && currentFailure == null
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Registra Pannolino 👶") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text("Stato del Pannolino", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("DRY" to "Asciutto", "WET" to "Pipì", "DIRTY" to "Cacca", "BOTH" to "Entrambi").forEach { pair ->
@@ -4087,7 +4102,7 @@ fun QuickDiaperDialog(
                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(8.dp)
                                 )
-                                .clickable {
+                                .clickable(enabled = canSubmit) {
                                     status = pair.first
                                     if (status == "DRY" || status == "WET") color = ""
                                 }
@@ -4113,17 +4128,19 @@ fun QuickDiaperDialog(
                     Box {
                         OutlinedButton(
                             onClick = { expandedColorDropdown = true },
+                            enabled = canSubmit,
                             modifier = Modifier.fillMaxWidth().testTag("quick_diaper_color")
                         ) {
                             Text(color.ifEmpty { "Non indicato" })
                         }
                         DropdownMenu(
-                            expanded = expandedColorDropdown,
+                            expanded = expandedColorDropdown && canSubmit,
                             onDismissRequest = { expandedColorDropdown = false }
                         ) {
                             colorsList.forEach { c ->
                                 DropdownMenuItem(
                                     text = { Text(c.ifEmpty { "Non indicato" }) },
+                                    enabled = canSubmit,
                                     onClick = {
                                         color = c
                                         expandedColorDropdown = false
@@ -4139,18 +4156,53 @@ fun QuickDiaperDialog(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("Note o Consistenza") },
-                    placeholder = { Text("es. liquida, compatta, irritazioni culetto") }
+                    placeholder = { Text("es. liquida, compatta, irritazioni culetto") },
+                    enabled = canSubmit,
+                    modifier = Modifier.fillMaxWidth().testTag("quick_diaper_notes")
                 )
+                currentFailure?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("quick_diaper_failure"))
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(status, if (hasStool) color else "", notes) }, modifier = Modifier.testTag("quick_diaper_save")) {
-                Text("Salva")
+            Button(
+                onClick = {
+                    if (busy || failure != null || unresolvedNotice != null) return@Button
+                    val submittedStatus = status
+                    val submittedColor = if (hasStool) color else ""
+                    val submittedNotes = notes
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (onSave(submittedStatus, submittedColor, submittedNotes)) {
+                                onDismiss()
+                                return@launch
+                            }
+                            failure = "Salvataggio già in corso o da verificare. Chiudi e verifica lo storico."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failure = "Salvataggio non confermato. Chiudi e verifica lo storico prima di riprovare."
+                        }
+                        busy = false
+                    }
+                },
+                enabled = canSubmit,
+                modifier = Modifier.testTag("quick_diaper_save")
+            ) {
+                Text(if (busy) "Salvataggio…" else "Salva")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annulla")
+            TextButton(
+                onClick = { if (currentFailure != null && onReviewHistory != null)
+                    onReviewHistory() else onDismiss() },
+                enabled = !busy,
+                modifier = Modifier.testTag("quick_diaper_close")
+            ) {
+                Text(if (currentFailure == null) "Annulla" else if (onReviewHistory != null) "Apri Registro" else "Chiudi")
             }
         }
     )
@@ -4159,14 +4211,22 @@ fun QuickDiaperDialog(
 @Composable
 fun QuickSolidDialog(
     onDismiss: () -> Unit,
-    onSave: (pappaType: String, ml: Int, notes: String) -> Unit
+    onSave: suspend (pappaType: String, ml: Int, notes: String) -> Boolean,
+    unresolvedNotice: String? = null,
+    onReviewHistory: (() -> Unit)? = null
 ) {
     var pappaType by remember { mutableStateOf("PUREE") } // "PUREE", "PIECES", "MERENDA", "OTHER"
     var quantityMl by remember { mutableStateOf(100f) }
     var notes by remember { mutableStateOf("") }
 
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentFailure = unresolvedNotice ?: failure
+    val canSubmit = !busy && currentFailure == null
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(
                 "Registra Pappa Solida 🥣",
@@ -4177,7 +4237,7 @@ fun QuickSolidDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             ) {
                 Text("Tipo di Pasto", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Row(
@@ -4193,7 +4253,7 @@ fun QuickSolidDialog(
                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(10.dp)
                                 )
-                                .clickable { pappaType = pair.first }
+                                .clickable(enabled = canSubmit) { pappaType = pair.first }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -4211,6 +4271,7 @@ fun QuickSolidDialog(
                 Slider(
                     value = quantityMl,
                     onValueChange = { quantityMl = it },
+                    enabled = canSubmit,
                     valueRange = 20f..400f,
                     steps = 19
                 )
@@ -4228,7 +4289,7 @@ fun QuickSolidDialog(
                                     if (quantityMl.toInt() == amount) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                     shape = RoundedCornerShape(8.dp)
                                 )
-                                .clickable { quantityMl = amount.toFloat() }
+                                .clickable(enabled = canSubmit) { quantityMl = amount.toFloat() }
                                 .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -4247,22 +4308,54 @@ fun QuickSolidDialog(
                     onValueChange = { notes = it },
                     label = { Text("Note o ingredienti") },
                     placeholder = { Text("es. pappa con zucca e parmigiano") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("quick_solid_notes"),
+                    enabled = canSubmit,
                     shape = RoundedCornerShape(12.dp)
                 )
+                currentFailure?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("quick_solid_failure"))
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(pappaType, quantityMl.toInt(), notes) },
+                onClick = {
+                    if (busy || failure != null || unresolvedNotice != null) return@Button
+                    val submittedType = pappaType
+                    val submittedAmount = quantityMl.toInt()
+                    val submittedNotes = notes
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (onSave(submittedType, submittedAmount, submittedNotes)) {
+                                onDismiss()
+                                return@launch
+                            }
+                            failure = "Salvataggio già in corso o da verificare. Chiudi e verifica lo storico."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failure = "Salvataggio non confermato. Chiudi e verifica lo storico prima di riprovare."
+                        }
+                        busy = false
+                    }
+                },
+                enabled = canSubmit,
+                modifier = Modifier.testTag("quick_solid_save"),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Salva")
+                Text(if (busy) "Salvataggio…" else "Salva")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annulla")
+            TextButton(
+                onClick = { if (currentFailure != null && onReviewHistory != null)
+                    onReviewHistory() else onDismiss() },
+                enabled = !busy,
+                modifier = Modifier.testTag("quick_solid_close")
+            ) {
+                Text(if (currentFailure == null) "Annulla" else if (onReviewHistory != null) "Apri Registro" else "Chiudi")
             }
         }
     )
