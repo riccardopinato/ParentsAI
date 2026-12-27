@@ -22,6 +22,7 @@ import com.example.data.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import java.util.Calendar
 
 sealed interface AiUiState {
@@ -36,6 +37,8 @@ sealed interface ProfileLoadState {
     data class Ready(val profile: BabyProfile?) : ProfileLoadState
     data object Failed : ProfileLoadState
 }
+
+data class SleepWriteNotice(val sequence: Long, val message: String)
 
 private val photoWriteLock = Mutex()
 
@@ -212,6 +215,69 @@ class BabyViewModel internal constructor(
                 diaperNotes = notes
             ))
             generateDynamicInsights()
+        }
+    }
+
+    // The operation belongs to the ViewModel rather than the transient UI
+    // coroutine. Rotation cancels only the awaiter, never an accepted write.
+    private val sleepWriteGate = Mutex()
+    private val _sleepWriteNotice = MutableStateFlow<SleepWriteNotice?>(null)
+    val sleepWriteNotice = _sleepWriteNotice.asStateFlow()
+    private var sleepNoticeSequence = 0L
+
+    // Only the explicit review action in the Register may release this notice.
+    // Identity prevents a delayed acknowledgement clearing a later equal message.
+    fun acknowledgeSleepWriteNotice(notice: SleepWriteNotice) {
+        _sleepWriteNotice.compareAndSet(notice, null)
+    }
+
+    private fun reportUnresolvedSleepWrite(message: String) {
+        _sleepWriteNotice.value = SleepWriteNotice(++sleepNoticeSequence, message)
+    }
+
+    private suspend fun persistSleepWrite(operation: suspend () -> Boolean): Boolean {
+        return viewModelScope.async {
+            // A replacement dialog after rotation must not queue a duplicate write.
+            if (!sleepWriteGate.tryLock()) return@async false
+            try {
+                // No further sleep writes after an uncertain result until the owner
+                // has explicitly reviewed the Register. Checking inside the mutex
+                // closes the gap between a prior failure and a replacement dialog.
+                if (_sleepWriteNotice.value != null) return@async false
+                val confirmed = operation()
+                if (confirmed) generateDynamicInsights()
+                else reportUnresolvedSleepWrite("Timer cambiato. Verifica lo storico prima di riprovare.")
+                confirmed
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Keep the failure visible even if the initiating UI disappeared.
+                reportUnresolvedSleepWrite("Salvataggio non confermato. Verifica lo storico prima di riprovare.")
+                throw e
+            } finally {
+                sleepWriteGate.unlock()
+            }
+        }.await()
+    }
+
+    suspend fun persistSleepStart(notes: String): Boolean {
+        val timestamp = System.currentTimeMillis()
+        return persistSleepWrite { repository.startSleepTimer(timestamp, notes) }
+    }
+
+    suspend fun persistSleepStop(expectedId: Long): Boolean {
+        val timestamp = System.currentTimeMillis()
+        return persistSleepWrite { repository.stopSleepTimer(timestamp, expectedId) }
+    }
+
+    suspend fun persistManualSleep(durationMins: Int, notes: String): Boolean {
+        val timestamp = System.currentTimeMillis()
+        return persistSleepWrite {
+            repository.insertLog(LogEntry(
+                type = "SLEEP", timestamp = timestamp, durationMins = durationMins,
+                diaperNotes = notes, isSleepActive = false,
+            ))
+            true
         }
     }
 

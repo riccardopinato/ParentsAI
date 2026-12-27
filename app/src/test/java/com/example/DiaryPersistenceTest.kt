@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
@@ -202,6 +203,123 @@ class DiaryPersistenceTest {
             context.deleteDatabase(databaseName)
         }
     }
+    @Test
+    fun acceptedSleepWriteSurvivesUiCancellationWithoutQueuingAnotherWrite() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Boolean>()
+        val delayed = object : BabyDao by dao {
+            override suspend fun startSleepTimer(timestamp: Long, notes: String): Boolean {
+                assertEquals("submitted before rotation", notes)
+                entered.complete(Unit)
+                release.await()
+                return dao.startSleepTimer(timestamp, notes).also { finished.complete(it) }
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val uiWaiter = launch { viewModel.persistSleepStart("submitted before rotation") }
+            entered.await()
+            uiWaiter.cancelAndJoin()
+            // A replacement dialog cannot queue another write while the first is accepted.
+            assertEquals(false, viewModel.persistManualSleep(30, "duplicate"))
+            release.complete(Unit)
+            assertTrue(finished.await())
+            val row = dao.getAllLogs().single()
+            assertTrue(row.isSleepActive)
+            assertEquals("submitted before rotation", row.diaperNotes)
+            assertNull(viewModel.sleepWriteNotice.value)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun acceptedWriteFailureIsRetainedAfterUiCancellation() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val delayed = object : BabyDao by dao {
+            override suspend fun startSleepTimer(timestamp: Long, notes: String): Boolean {
+                entered.complete(Unit)
+                release.await()
+                throw IOException("fixture commit outcome unknown")
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val uiWaiter = launch { viewModel.persistSleepStart("fixture") }
+            entered.await()
+            uiWaiter.cancelAndJoin()
+            release.complete(Unit)
+            val message = viewModel.sleepWriteNotice.first { it != null }
+            assertTrue(message?.message.orEmpty().contains("Salvataggio non confermato"))
+            assertTrue(dao.getAllLogs().isEmpty())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun committedManualSleepWithUncertainOutcomeBlocksAnotherWriteUntilReview() = runTest {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val database = Room.inMemoryDatabaseBuilder(application, BabyDatabase::class.java).build()
+        val dao = database.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var inserts = 0
+        val delayed = object : BabyDao by dao {
+            override suspend fun insertLog(entry: LogEntry) {
+                inserts++
+                if (inserts == 1) {
+                    entered.complete(Unit)
+                    release.await()
+                    dao.insertLog(entry)
+                    throw IOException("fixture commit succeeded but caller saw failure")
+                }
+                dao.insertLog(entry)
+            }
+        }
+        val viewModel = BabyViewModel(application, BabyRepository(delayed))
+        try {
+            val uiWaiter = launch { viewModel.persistManualSleep(30, "original notes") }
+            entered.await()
+            uiWaiter.cancelAndJoin()
+            release.complete(Unit)
+            val notice = requireNotNull(viewModel.sleepWriteNotice.first { it != null })
+            assertEquals("original notes", dao.getAllLogs().single().diaperNotes)
+            assertEquals(false, viewModel.persistManualSleep(30, "original notes"))
+            assertEquals(1, inserts)
+            assertEquals(1, dao.getAllLogs().size)
+            // Reading/reopening does not acknowledge the uncertain result.
+            assertEquals(notice, viewModel.sleepWriteNotice.value)
+            viewModel.acknowledgeSleepWriteNotice(notice.copy(sequence = notice.sequence - 1))
+            assertEquals(false, viewModel.persistManualSleep(30, "original notes"))
+            // Explicit review releases the gate for an intentionally separate record.
+            viewModel.acknowledgeSleepWriteNotice(notice)
+            assertNull(viewModel.sleepWriteNotice.value)
+            assertTrue(viewModel.persistManualSleep(20, "new reviewed record"))
+            assertEquals(2, inserts)
+            assertEquals(setOf("original notes", "new reviewed record"), dao.getAllLogs().map { it.diaperNotes }.toSet())
+        } finally {
+            viewModel.viewModelScope.cancel()
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun concurrentStartPersistsExactlyOneActiveTimer() = runTest {
         val application = ApplicationProvider.getApplicationContext<Application>()
