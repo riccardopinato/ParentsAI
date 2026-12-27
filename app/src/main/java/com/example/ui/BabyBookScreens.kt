@@ -765,7 +765,7 @@ fun MilestoneTimelineScreen(
     milestones: List<Milestone>,
     onBackClick: () -> Unit,
     onAddMilestone: (title: String, description: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit,
-    onDeleteMilestone: (Milestone) -> Unit,
+    onDeleteMilestone: suspend (Milestone) -> Boolean,
     onUpdateMilestone: (Milestone, Milestone) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
@@ -839,10 +839,7 @@ fun MilestoneTimelineScreen(
         MilestoneDetailDialog(
             milestone = mil,
             onDismiss = { selectedMilestoneForDetails = null },
-            onDelete = {
-                onDeleteMilestone(mil)
-                selectedMilestoneForDetails = null
-            },
+            onDelete = onDeleteMilestone,
             onUpdate = { updated ->
                 onUpdateMilestone(mil, updated)
                 selectedMilestoneForDetails = null
@@ -1058,11 +1055,15 @@ fun AddMilestoneDialog(
 fun MilestoneDetailDialog(
     milestone: Milestone,
     onDismiss: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: suspend (Milestone) -> Boolean,
     onUpdate: (Milestone) -> Unit
 ) {
     val context = LocalContext.current
     var isEditing by remember { mutableStateOf(false) }
+    var showDeleteConfirmation by remember(milestone) { mutableStateOf(false) }
+    var deleteBusy by remember(milestone) { mutableStateOf(false) }
+    var deleteError by remember(milestone) { mutableStateOf<String?>(null) }
+    val deleteScope = rememberCoroutineScope()
 
     // Editable States
     var editedTitle by remember { mutableStateOf(milestone.title) }
@@ -1073,7 +1074,7 @@ fun MilestoneDetailDialog(
     val categories = listOf("MOTORIO", "COGNITIVO", "SOCIALE", "LINGUAGGIO")
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.ITALIAN) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!showDeleteConfirmation && !deleteBusy) onDismiss() }) {
         Card(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1145,7 +1146,9 @@ fun MilestoneDetailDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(
-                            onClick = onDelete,
+                            onClick = { if (!showDeleteConfirmation && !deleteBusy) showDeleteConfirmation = true },
+                            enabled = !showDeleteConfirmation && !deleteBusy,
+                            modifier = Modifier.testTag("milestone_delete_request"),
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = "Elimina")
@@ -1154,12 +1157,20 @@ fun MilestoneDetailDialog(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { isEditing = true }) {
+                            OutlinedButton(
+                                enabled = !showDeleteConfirmation && !deleteBusy,
+                                modifier = Modifier.testTag("milestone_detail_edit"),
+                                onClick = { if (!showDeleteConfirmation && !deleteBusy) isEditing = true }
+                            ) {
                                 Icon(Icons.Default.Edit, contentDescription = "Modifica", modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Modifica")
                             }
-                            Button(onClick = onDismiss) {
+                            Button(
+                                enabled = !showDeleteConfirmation && !deleteBusy,
+                                modifier = Modifier.testTag("milestone_detail_close"),
+                                onClick = { if (!showDeleteConfirmation && !deleteBusy) onDismiss() }
+                            ) {
                                 Text("Chiudi")
                             }
                         }
@@ -1301,6 +1312,55 @@ fun MilestoneDetailDialog(
                 }
             }
         }
+    }
+    if (showDeleteConfirmation) {
+        fun dismissConfirmation() {
+            if (deleteBusy) return
+            if (deleteError == null) showDeleteConfirmation = false else onDismiss()
+        }
+        AlertDialog(
+            onDismissRequest = { dismissConfirmation() },
+            title = { Text("Eliminare questo ricordo?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(milestone.title)
+                    Text(dateFormat.format(Date(milestone.timestamp)))
+                    Text("Il ricordo selezionato verrà eliminato dallo storico.")
+                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                if (deleteError == null) {
+                    Button(
+                        enabled = !deleteBusy,
+                        modifier = Modifier.testTag("milestone_delete_confirm"),
+                        onClick = {
+                            if (deleteBusy || deleteError != null) return@Button
+                            deleteBusy = true
+                            deleteScope.launch {
+                                try {
+                                    if (onDelete(milestone)) onDismiss()
+                                    else deleteError = "Il ricordo è cambiato o non esiste più. Chiudi e verifica lo storico."
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    deleteError = "Eliminazione non confermata. Chiudi e verifica lo storico."
+                                } finally {
+                                    deleteBusy = false
+                                }
+                            }
+                        }
+                    ) { Text("Elimina") }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deleteBusy,
+                    modifier = Modifier.testTag("milestone_delete_cancel"),
+                    onClick = { dismissConfirmation() }
+                ) { Text(if (deleteError == null) "Annulla" else "Chiudi") }
+            }
+        )
     }
 }
 

@@ -16,6 +16,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsNotEnabled
 import com.example.data.LogEntry
 import com.example.data.GrowthRecord
+import com.example.data.Milestone
+import com.example.ui.MilestoneDetailDialog
+import kotlinx.coroutines.CompletableDeferred
 import com.example.ui.GrowthRecordDeleteDialog
 import com.example.ui.GrowthScreen
 import com.example.data.DiaryLogSaveResult
@@ -40,6 +43,89 @@ import java.util.GregorianCalendar
 @Config(sdk = [36])
 class DiaryHistoryUiTest {
     @get:Rule val composeTestRule = createComposeRule()
+
+    @Test
+    fun milestoneDeleteRequiresExplicitConfirmationAndUsesDisplayedMemory() {
+        val expected = Milestone(id = 7, title = "Primi passi", description = "Un ricordo", timestamp = 1000L, category = "MOTORIO")
+        val shown = mutableStateOf(true)
+        var deleted: Milestone? = null
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) MilestoneDetailDialog(expected, { shown.value = false }, {
+                deleted = it
+                true
+            }, {})
+        } }
+        composeTestRule.onNodeWithTag("milestone_delete_request").performScrollTo().performClick()
+        composeTestRule.runOnIdle { assertNull(deleted); assertTrue(shown.value) }
+        composeTestRule.onNodeWithTag("milestone_delete_cancel").performClick()
+        composeTestRule.runOnIdle { assertNull(deleted); assertTrue(shown.value) }
+        composeTestRule.onNodeWithTag("milestone_delete_request").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("milestone_delete_confirm").performClick()
+        composeTestRule.runOnIdle { assertEquals(expected, deleted); assertFalse(shown.value) }
+    }
+
+    @Test
+    fun milestoneDeleteBusyDisablesAllActionsUntilSingleCompletion() {
+        val expected = Milestone(id = 7, title = "Primi passi", description = null, timestamp = 1000L, category = "MOTORIO")
+        val shown = mutableStateOf(true)
+        val completion = CompletableDeferred<Boolean>()
+        var calls = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) MilestoneDetailDialog(expected, { shown.value = false }, {
+                assertEquals(expected, it)
+                calls++
+                completion.await()
+            }, {})
+        } }
+        composeTestRule.onNodeWithTag("milestone_delete_request").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("milestone_delete_request").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("milestone_detail_edit").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("milestone_detail_close").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("milestone_delete_confirm").performClick()
+        for (tag in listOf("milestone_delete_confirm", "milestone_delete_cancel",
+            "milestone_delete_request", "milestone_detail_edit", "milestone_detail_close")) {
+            composeTestRule.onNodeWithTag(tag).assertIsNotEnabled()
+        }
+        composeTestRule.runOnIdle {
+            assertEquals(1, calls)
+            assertTrue(shown.value)
+            completion.complete(true)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { assertEquals(1, calls); assertFalse(shown.value) }
+    }
+
+    @Test
+    fun uncertainMilestoneDeleteShowsErrorAndDoesNotOfferBlindRetry() {
+        val expected = Milestone(id = 7, title = "Primi passi", description = null, timestamp = 1000L, category = "MOTORIO")
+        val shown = mutableStateOf(true)
+        var calls = 0
+        var uncertain = false
+        composeTestRule.setContent { MyApplicationTheme {
+            if (shown.value) MilestoneDetailDialog(expected, { shown.value = false }, {
+                assertEquals(expected, it)
+                calls++
+                if (uncertain) throw IllegalStateException("fixture")
+                false
+            }, {})
+        } }
+        composeTestRule.onNodeWithTag("milestone_delete_request").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("milestone_delete_confirm").performClick()
+        composeTestRule.onNodeWithText("Il ricordo è cambiato o non esiste più. Chiudi e verifica lo storico.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("milestone_delete_confirm").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertEquals(1, calls); assertTrue(shown.value) }
+        composeTestRule.onNodeWithTag("milestone_delete_cancel").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("milestone_delete_request").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertFalse(shown.value); uncertain = true; shown.value = true }
+        composeTestRule.onNodeWithTag("milestone_delete_request").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("milestone_delete_confirm").performClick()
+        composeTestRule.onNodeWithText("Eliminazione non confermata. Chiudi e verifica lo storico.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("milestone_delete_confirm").assertDoesNotExist()
+        composeTestRule.runOnIdle { assertEquals(2, calls); assertTrue(shown.value) }
+        composeTestRule.onNodeWithTag("milestone_delete_cancel").performClick()
+        composeTestRule.runOnIdle { assertFalse(shown.value) }
+    }
 
     @Test
     fun growthDeleteRequiresConfirmationAndUsesDisplayedRecord() {
