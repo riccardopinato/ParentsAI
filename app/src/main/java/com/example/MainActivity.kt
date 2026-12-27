@@ -74,6 +74,7 @@ import com.example.ui.AiUnavailableNotice
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.BabyViewModel
 import com.example.viewmodel.ProfileLoadState
+import com.example.viewmodel.SleepWriteNotice
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.text.SimpleDateFormat
@@ -155,6 +156,15 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
     var showAddLogDialog by remember { mutableStateOf<String?>(null) } // "FEED", "SLEEP", "DIAPER", "PROFILE"
     var selectedLogForDetails by remember { mutableStateOf<LogEntry?>(null) }
     var showAiChatSheet by remember { mutableStateOf(false) }
+    val sleepWriteNotice by viewModel.sleepWriteNotice.collectAsStateWithLifecycle()
+    val sleepNoticeContext = LocalContext.current
+    LaunchedEffect(sleepWriteNotice) {
+        // Announce the notice without clearing it: the Register owns the
+        // explicit review acknowledgement, even after rotation.
+        sleepWriteNotice?.let { notice ->
+            Toast.makeText(sleepNoticeContext, notice.message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     if (babyProfile == null) {
         val saving by viewModel.onboardingSaving.collectAsStateWithLifecycle()
@@ -403,7 +413,9 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                         logs = logEntries,
                         onLogClick = { selectedLogForDetails = it },
                         onDeleteLog = viewModel::deleteExistingLog,
-                        onClearAll = viewModel::clearExistingLogs
+                        onClearAll = viewModel::clearExistingLogs,
+                        sleepWriteNotice = sleepWriteNotice,
+                        onSleepWriteReviewed = viewModel::acknowledgeSleepWriteNotice
                     )
                     HomeTab.COPILOTA -> CopilotaTab(
                         viewModel = viewModel,
@@ -432,17 +444,14 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                 "SLEEP" -> QuickSleepDialog(
                     activeSleep = activeSleep,
                     onDismiss = { showAddLogDialog = null },
-                    onStartSleep = { notes ->
-                        viewModel.startSleep(notes = notes)
+                    onStartSleep = viewModel::persistSleepStart,
+                    onStopSleep = viewModel::persistSleepStop,
+                    onSavePastSleep = viewModel::persistManualSleep,
+                    unresolvedNotice = sleepWriteNotice?.message,
+                    onReviewHistory = {
                         showAddLogDialog = null
-                    },
-                    onStopSleep = {
-                        activeSleep?.let { viewModel.stopSleep(expectedId = it.id) }
-                        showAddLogDialog = null
-                    },
-                    onSavePastSleep = { mins, notes ->
-                        viewModel.addSleep(mins, notes = notes)
-                        showAddLogDialog = null
+                        currentTab = HomeTab.REGISTRO
+                        currentSubScreen = SubScreen.NONE
                     }
                 )
                 "DIAPER" -> QuickDiaperDialog(
@@ -501,9 +510,13 @@ fun ActiveTrackerCard(
     profile: BabyProfile?,
     logs: List<LogEntry>,
     onNavigateToCopilot: () -> Unit,
-    onWakeUp: (Long) -> Unit
+    onWakeUp: suspend (Long) -> Boolean,
+    unresolvedNotice: String? = null
 ) {
     val activeSleep = logs.currentSleepTimer()
+    var wakeBusy by remember(activeSleep?.id) { mutableStateOf(false) }
+    var wakeFailure by remember(activeSleep?.id) { mutableStateOf<String?>(null) }
+    val wakeScope = rememberCoroutineScope()
     val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     var elapsedMs by remember { mutableStateOf(0L) }
@@ -676,8 +689,28 @@ fun ActiveTrackerCard(
 
                     }
 
+                    (unresolvedNotice ?: wakeFailure)?.let { Text(it, color = Color.White, fontSize = 12.sp) }
                     OutlinedButton(
-                        onClick = { onWakeUp(activeSleep.id) },
+                        onClick = {
+                            if (!wakeBusy && wakeFailure == null && unresolvedNotice == null) {
+                                wakeBusy = true
+                                wakeScope.launch {
+                                    try {
+                                        if (!onWakeUp(activeSleep.id)) {
+                                            wakeFailure = "Timer cambiato o salvataggio già in corso. Verifica lo storico prima di riprovare."
+                                            wakeBusy = false
+                                        }
+                                        // A confirmed stop stays disabled until Room publishes the new snapshot.
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        wakeFailure = "Sveglia non confermata. Verifica lo storico prima di riprovare."
+                                        wakeBusy = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !wakeBusy && wakeFailure == null && unresolvedNotice == null,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF8A93B0)),
                         border = BorderStroke(1.dp, Color(0xFF3A4060)),
                         shape = RoundedCornerShape(16.dp),
@@ -686,7 +719,7 @@ fun ActiveTrackerCard(
                             .height(44.dp)
                     ) {
                         Text(
-                            text = "🌅 Sveglia!",
+                            text = if (wakeBusy) "Salvataggio…" else "🌅 Sveglia!",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1480,6 +1513,7 @@ fun DashboardTab(
     viewModel: BabyViewModel
 ) {
     val context = LocalContext.current
+    val sleepWriteNotice by viewModel.sleepWriteNotice.collectAsStateWithLifecycle()
     var summaryTick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1505,7 +1539,8 @@ fun DashboardTab(
                 profile = profile,
                 logs = logs,
                 onNavigateToCopilot = { onNavigateToCopilot("ROUTINE") },
-                onWakeUp = { id -> viewModel.stopSleep(expectedId = id) }
+                onWakeUp = viewModel::persistSleepStop,
+                unresolvedNotice = sleepWriteNotice?.message
             )
         }
 
@@ -2063,7 +2098,9 @@ fun RegistroTab(
     logs: List<LogEntry>,
     onLogClick: (LogEntry) -> Unit,
     onDeleteLog: suspend (LogEntry) -> Boolean,
-    onClearAll: suspend (List<LogEntry>) -> Boolean
+    onClearAll: suspend (List<LogEntry>) -> Boolean,
+    sleepWriteNotice: SleepWriteNotice? = null,
+    onSleepWriteReviewed: (SleepWriteNotice) -> Unit = {}
 ) {
     var deleteTarget by remember { mutableStateOf<LogEntry?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -2083,6 +2120,12 @@ fun RegistroTab(
         String.format(locale, "%02d/%02d/%04d", day % 100, day / 100 % 100, day / 10000)
     } ?: "Tutte le date"
 
+    LaunchedEffect(sleepWriteNotice) {
+        if (sleepWriteNotice != null) {
+            selectedType = null
+            selectedDay = null
+        }
+    }
     LaunchedEffect(hasFilters, deleting) {
         if (hasFilters && !deleting) clearSnapshot = null
     }
@@ -2155,6 +2198,18 @@ fun RegistroTab(
             }
         }
 
+        sleepWriteNotice?.let { notice ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier.fillMaxWidth().testTag("sleep_review_notice")) {
+                Column(Modifier.padding(8.dp)) {
+                    Text(notice.message, color = MaterialTheme.colorScheme.onErrorContainer)
+                    TextButton(onClick = { onSleepWriteReviewed(notice) }, enabled = !hasFilters,
+                        modifier = Modifier.testTag("sleep_review_acknowledge")) {
+                        Text("Ho verificato lo storico")
+                    }
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(
@@ -3712,19 +3767,47 @@ fun QuickFeedDialog(
 fun QuickSleepDialog(
     activeSleep: LogEntry?,
     onDismiss: () -> Unit,
-    onStartSleep: (String) -> Unit,
-    onStopSleep: () -> Unit,
-    onSavePastSleep: (Int, String) -> Unit
+    onStartSleep: suspend (String) -> Boolean,
+    onStopSleep: suspend (Long) -> Boolean,
+    onSavePastSleep: suspend (Int, String) -> Boolean,
+    unresolvedNotice: String? = null,
+    onReviewHistory: (() -> Unit)? = null
 ) {
+    // The timer shown on opening is the only timer this dialog may stop.
+    val displayedSleep = remember { activeSleep }
     var isRetroactiveMode by remember { mutableStateOf(false) }
     var durationMins by remember { mutableStateOf(60f) }
     var notes by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val currentFailure = unresolvedNotice ?: failure
+    val canSubmit = !busy && currentFailure == null
+    fun submit(operation: suspend () -> Boolean) {
+        if (busy || failure != null || unresolvedNotice != null) return
+        busy = true
+        scope.launch {
+            try {
+                if (operation()) {
+                    onDismiss()
+                    return@launch // Stay busy until the closed dialog leaves composition.
+                }
+                failure = "Timer cambiato o salvataggio già in corso. Chiudi e verifica lo storico."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An exception need not mean the row was not committed. Do not retry blindly.
+                failure = "Salvataggio non confermato. Chiudi e verifica lo storico prima di riprovare."
+            }
+            busy = false
+        }
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Text(
-                if (activeSleep != null) "Nanna in Corso 😴" else "Registra Sonno 💤",
+                if (displayedSleep != null) "Nanna in Corso 😴" else "Registra Sonno 💤",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge
             )
@@ -3734,13 +3817,13 @@ fun QuickSleepDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (activeSleep != null) {
+                if (displayedSleep != null) {
                     // Sleep is currently active!
-                    val elapsedMs = System.currentTimeMillis() - activeSleep.timestamp
+                    val elapsedMs = (System.currentTimeMillis() - displayedSleep.timestamp).coerceAtLeast(0L)
                     val elapsedHours = elapsedMs / 3600000L
                     val elapsedMins = (elapsedMs % 3600000L) / 60000L
                     
-                    val calendar = Calendar.getInstance().apply { timeInMillis = activeSleep.timestamp }
+                    val calendar = Calendar.getInstance().apply { timeInMillis = displayedSleep.timestamp }
                     val hour = String.format("%02d", calendar.get(Calendar.HOUR_OF_DAY))
                     val minute = String.format("%02d", calendar.get(Calendar.MINUTE))
 
@@ -3799,7 +3882,7 @@ fun QuickSleepDialog(
                                     if (!isRetroactiveMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .clickable { isRetroactiveMode = false }
+                                .clickable(enabled = canSubmit) { isRetroactiveMode = false }
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -3817,7 +3900,7 @@ fun QuickSleepDialog(
                                     if (isRetroactiveMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(12.dp)
                                 )
-                                .clickable { isRetroactiveMode = true }
+                                .clickable(enabled = canSubmit) { isRetroactiveMode = true }
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -3835,6 +3918,7 @@ fun QuickSleepDialog(
                         Slider(
                             value = durationMins,
                             onValueChange = { durationMins = it },
+                            enabled = canSubmit,
                             valueRange = 10f..480f,
                             steps = 46
                         )
@@ -3855,7 +3939,7 @@ fun QuickSleepDialog(
                                             if (durationMins.toInt() == amount) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                             shape = RoundedCornerShape(8.dp)
                                         )
-                                        .clickable { durationMins = amount.toFloat() }
+                                        .clickable(enabled = canSubmit) { durationMins = amount.toFloat() }
                                         .padding(vertical = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -3887,41 +3971,52 @@ fun QuickSleepDialog(
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
+                        enabled = canSubmit,
+                        modifier = Modifier.fillMaxWidth().testTag("quick_sleep_notes"),
                         label = { Text("Note o Qualità sonno") },
                         placeholder = { Text("es. addormentato facilmente") },
-                        modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
                 }
+                currentFailure?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("quick_sleep_failure")) }
             }
         },
         confirmButton = {
-            if (activeSleep != null) {
+            if (displayedSleep != null) {
                 Button(
-                    onClick = onStopSleep,
+                    onClick = { val id = displayedSleep.id; submit { onStopSleep(id) } },
+                    enabled = canSubmit,
+                    modifier = Modifier.testTag("quick_sleep_submit"),
                     colors = ButtonDefaults.buttonColors(containerColor = AccentNannaDark),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Sveglia! 🌅", color = Color.White)
+                    Text(if (busy) "Salvataggio…" else "Sveglia! 🌅", color = Color.White)
                 }
             } else {
                 Button(
                     onClick = {
+                        val submittedNotes = notes
                         if (isRetroactiveMode) {
-                            onSavePastSleep(durationMins.toInt(), notes)
+                            val submittedDuration = durationMins.toInt()
+                            submit { onSavePastSleep(submittedDuration, submittedNotes) }
                         } else {
-                            onStartSleep(notes)
+                            submit { onStartSleep(submittedNotes) }
                         }
                     },
+                    enabled = canSubmit,
+                    modifier = Modifier.testTag("quick_sleep_submit"),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(if (isRetroactiveMode) "Salva" else "Avvia Nanna ⏱️")
+                    Text(if (busy) "Salvataggio…" else if (isRetroactiveMode) "Salva" else "Avvia Nanna ⏱️")
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Annulla")
+            TextButton(onClick = { if (currentFailure != null && onReviewHistory != null)
+                    onReviewHistory() else onDismiss() }, enabled = !busy,
+                modifier = Modifier.testTag("quick_sleep_close")) {
+                Text(if (currentFailure == null) "Annulla" else if (onReviewHistory != null) "Apri Registro" else "Chiudi")
             }
         }
     )

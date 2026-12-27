@@ -54,7 +54,7 @@ class AiUnavailableUiTest {
         compose.setContent {
             MyApplicationTheme {
                 ActiveTrackerCard(profile = null, logs = emptyList(),
-                    onNavigateToCopilot = { aiRequests++ }, onWakeUp = {})
+                    onNavigateToCopilot = { aiRequests++ }, onWakeUp = { true })
             }
         }
         compose.onNodeWithText(context.getString(R.string.sleep_timer_inactive)).assertIsDisplayed()
