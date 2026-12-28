@@ -325,16 +325,73 @@ object BackupService {
         if (file.exists()) file.delete()
     }
 
-    fun cleanupOldBackups(context: Context, olderThanDays: Int = 30): Int {
-        val backups = listExistingBackups(context)
+    data class BackupCleanupResult(
+        val deletedCount: Int = 0,
+        val unconfirmedCount: Int = 0,
+        val inventoryConfirmed: Boolean = true,
+    )
+
+    fun cleanupOldBackups(context: Context, olderThanDays: Int = 30): BackupCleanupResult {
         val cutoff = System.currentTimeMillis() - (olderThanDays.toLong() * 24 * 60 * 60 * 1000)
+        val cacheRoot = try {
+            context.cacheDir.canonicalFile
+        } catch (_: IOException) {
+            return BackupCleanupResult(inventoryConfirmed = false)
+        } catch (_: SecurityException) {
+            return BackupCleanupResult(inventoryConfirmed = false)
+        }
+        return cleanupOldBackupsInDirectory(File(cacheRoot, "genitoriai_backups"), cutoff)
+    }
+
+    internal fun cleanupOldBackupsInDirectory(
+        backupDir: File,
+        cutoff: Long,
+        delete: (File) -> Boolean = { it.delete() },
+    ): BackupCleanupResult {
+        val entries = try {
+            if (backupDir.canonicalFile != backupDir.absoluteFile) {
+                return BackupCleanupResult(inventoryConfirmed = false)
+            }
+            if (!backupDir.isDirectory) {
+                // A failed exists()/list() is not proof that no backups remain.
+                val parentNames = backupDir.parentFile?.list()
+                return BackupCleanupResult(
+                    inventoryConfirmed = parentNames != null && backupDir.name !in parentNames,
+                )
+            }
+            backupDir.listFiles() ?: return BackupCleanupResult(inventoryConfirmed = false)
+        } catch (_: IOException) {
+            return BackupCleanupResult(inventoryConfirmed = false)
+        } catch (_: SecurityException) {
+            return BackupCleanupResult(inventoryConfirmed = false)
+        }
+
         var deletedCount = 0
-        backups.forEach { file ->
-            if (file.lastModified() < cutoff) {
-                if (file.delete()) deletedCount++
+        var unconfirmedCount = 0
+        entries.filter { it.name.endsWith(".zip") }.forEach { file ->
+            try {
+                if (file.canonicalFile != file.absoluteFile) {
+                    unconfirmedCount++
+                    return@forEach
+                }
+                if (file.isDirectory) return@forEach
+                if (!file.isFile) {
+                    unconfirmedCount++
+                    return@forEach
+                }
+                val modified = file.lastModified()
+                if (modified == 0L) {
+                    unconfirmedCount++
+                } else if (modified < cutoff) {
+                    if (delete(file)) deletedCount++ else unconfirmedCount++
+                }
+            } catch (_: IOException) {
+                unconfirmedCount++
+            } catch (_: SecurityException) {
+                unconfirmedCount++
             }
         }
-        return deletedCount
+        return BackupCleanupResult(deletedCount, unconfirmedCount)
     }
 
     // Helper methods for writing ZIP entries

@@ -41,6 +41,59 @@ class BackupExportTest {
     @get:Rule val scratch = TemporaryFolder()
 
     @Test
+    fun cleanupReportsPartialDeletionAndPreservesFreshAndUnrelatedFiles() {
+        val directory = scratch.newFolder("cleanup").canonicalFile
+        val cutoff = 2_000_000L
+        fun file(name: String, modified: Long) = File(directory, name).apply {
+            writeText("fixture")
+            assertTrue(setLastModified(modified))
+        }
+        val removed = file("remove.zip", 1_000_000L)
+        val retained = file("retained.zip", 1_000_000L)
+        val denied = file("denied.zip", 1_000_000L)
+        val fresh = file("fresh.zip", 3_000_000L)
+        val unrelated = file("unrelated.part", 1_000_000L)
+        val attempts = mutableSetOf<String>()
+        val result = BackupService.cleanupOldBackupsInDirectory(directory, cutoff) {
+            attempts.add(it.name)
+            when (it.name) {
+                retained.name -> false
+                denied.name -> throw SecurityException("fixture denial")
+                else -> it.delete()
+            }
+        }
+
+        assertTrue(result.inventoryConfirmed)
+        assertEquals(1, result.deletedCount)
+        assertEquals(2, result.unconfirmedCount)
+        assertEquals(setOf(removed.name, retained.name, denied.name), attempts)
+        assertFalse(removed.exists())
+        assertTrue(retained.exists())
+        assertTrue(denied.exists())
+        assertTrue(fresh.exists())
+        assertTrue(unrelated.exists())
+
+        val allFailed = BackupService.cleanupOldBackupsInDirectory(directory, cutoff) { false }
+        assertEquals(0, allFailed.deletedCount)
+        assertEquals(2, allFailed.unconfirmedCount)
+        assertTrue(allFailed.inventoryConfirmed)
+    }
+
+    @Test
+    fun cleanupDistinguishesConfirmedAbsenceFromAnInvalidDirectory() {
+        val parent = scratch.newFolder("cleanup-parent").canonicalFile
+        val absent = BackupService.cleanupOldBackupsInDirectory(File(parent, "missing"), 2_000_000L)
+        assertTrue(absent.inventoryConfirmed)
+        assertEquals(0, absent.deletedCount)
+        assertEquals(0, absent.unconfirmedCount)
+
+        val invalid = File(parent, "not-a-directory").apply { writeText("fixture") }
+        val unknown = BackupService.cleanupOldBackupsInDirectory(invalid, 2_000_000L)
+        assertFalse(unknown.inventoryConfirmed)
+        assertTrue(invalid.exists())
+    }
+
+    @Test
     fun newExportPreservesFieldsMissingFromOldExporter() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, BabyDatabase::class.java).build()
