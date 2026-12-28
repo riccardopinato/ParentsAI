@@ -111,18 +111,14 @@ class BabyViewModel internal constructor(
     // Demo fixtures must live only in test/preview-specific code.
 
     // Profile updates
-    fun updateProfile(name: String, birthDateMs: Long, feedingType: String, isMale: Boolean = true) {
-        viewModelScope.launch {
-            val updated = BabyProfile(
-                id = 1,
-                name = name,
-                birthDateTimestamp = birthDateMs,
-                feedingType = feedingType,
-                isMale = isMale
-            )
-            repository.insertBabyProfile(updated)
-            generateDynamicInsights()
+    suspend fun saveExistingProfile(expected: BabyProfile, name: String, birthDateMs: Long, feedingType: String, isMale: Boolean): Boolean {
+        // A profile edit is idempotent and cannot overwrite a newer row.
+        // Complete the exact transaction in ViewModel scope if the editor rotates.
+        val write = viewModelScope.async {
+            repository.saveExistingBabyProfile(expected, name, birthDateMs, feedingType, isMale)
+                .also { if (it) generateDynamicInsights() }
         }
+        return write.await()
     }
 
     fun completeOnboarding(name: String, birthDateMs: Long, isMale: Boolean, feedingType: String): Job? {

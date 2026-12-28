@@ -403,9 +403,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                             SubScreen.SETTINGS -> com.example.ui.SettingsScreen(
                                 profile = babyProfile,
                                 onBackClick = { currentSubScreen = SubScreen.NONE },
-                                onUpdateProfile = { name, bDateMs, fType, isM ->
-                                    viewModel.updateProfile(name, bDateMs, fType, isM)
-                                }
+                                onUpdateProfile = viewModel::saveExistingProfile
                             )
                         }
                     }
@@ -480,10 +478,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                 "PROFILE" -> EditProfileDialog(
                     profile = babyProfile,
                     onDismiss = { showAddLogDialog = null },
-                    onSave = { name, bDateMs, fType, isM ->
-                        viewModel.updateProfile(name, bDateMs, fType, isM)
-                        showAddLogDialog = null
-                    }
+                    onSave = viewModel::saveExistingProfile
                 )
             }
 
@@ -4363,21 +4358,26 @@ fun QuickSolidDialog(
 
 @Composable
 fun EditProfileDialog(
-    profile: BabyProfile?,
+    profile: BabyProfile,
     onDismiss: () -> Unit,
-    onSave: (String, Long, String, Boolean) -> Unit
+    onSave: suspend (BabyProfile, String, Long, String, Boolean) -> Boolean
 ) {
-    var name by remember { mutableStateOf(profile?.name ?: "Noah") }
-    var feedingType by remember { mutableStateOf(profile?.feedingType ?: "MIXED") }
-    var isMale by remember { mutableStateOf(profile?.isMale ?: true) }
+    val displayed = remember { profile }
+    var name by remember { mutableStateOf(displayed.name) }
+    var feedingType by remember { mutableStateOf(displayed.feedingType) }
+    var isMale by remember { mutableStateOf(displayed.isMale) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Profilo Bambino 🍼") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
+                    enabled = !busy,
                     onValueChange = { name = it },
                     label = { Text("Nome Bambino") }
                 )
@@ -4393,7 +4393,7 @@ fun EditProfileDialog(
                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = RoundedCornerShape(8.dp)
                                 )
-                                .clickable { feedingType = pair.first }
+                                .clickable(enabled = !busy) { feedingType = pair.first }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -4417,7 +4417,7 @@ fun EditProfileDialog(
                                 if (isMale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(8.dp)
                             )
-                            .clickable { isMale = true }
+                            .clickable(enabled = !busy) { isMale = true }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -4437,7 +4437,7 @@ fun EditProfileDialog(
                                 if (!isMale) Color(0xFFFF4081) else MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(8.dp)
                             )
-                            .clickable { isMale = false }
+                            .clickable(enabled = !busy) { isMale = false }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -4449,18 +4449,36 @@ fun EditProfileDialog(
                         )
                     }
                 }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val currentMs = profile?.birthDateTimestamp ?: (System.currentTimeMillis() - 120L * 24 * 3600 * 1000)
-                onSave(name, currentMs, feedingType, isMale)
+            Button(enabled = !busy && error == null && name.isNotBlank(), onClick = {
+                if (busy || error != null || name.isBlank()) return@Button
+                val submittedName = name
+                val submittedFeeding = feedingType
+                val submittedSex = isMale
+                busy = true
+                scope.launch {
+                    try {
+                        if (onSave(displayed, submittedName, displayed.birthDateTimestamp, submittedFeeding, submittedSex)) {
+                            onDismiss()
+                            return@launch
+                        }
+                        error = "Il profilo è cambiato o non esiste più. Chiudi e verifica prima di riprovare."
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        error = "Salvataggio non confermato. Chiudi e verifica il profilo prima di riprovare."
+                    }
+                    busy = false
+                }
             }) {
-                Text("Salva")
+                Text(if (busy) "Salvataggio…" else "Salva")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !busy, onClick = onDismiss) {
                 Text("Annulla")
             }
         }

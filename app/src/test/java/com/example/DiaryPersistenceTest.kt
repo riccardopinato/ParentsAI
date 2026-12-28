@@ -53,6 +53,58 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class DiaryPersistenceTest {
     @Test
+    fun profileEditorRequiresExactExistingRowAndNeverOverwritesNewerChanges() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "profile-edit-" + UUID.randomUUID()
+        val initial = BabyProfile(name = "Fixture", birthDateTimestamp = 1000L, feedingType = "MIXED")
+        val edited = initial.copy(name = "Updated", birthDateTimestamp = 2000L, isMale = false)
+        val unrelated = LogEntry(id = 77, type = "FEED", timestamp = 3000L, quantityMl = 90)
+        try {
+            withDatabase(context, name) { db -> runBlocking {
+                val dao = db.babyDao()
+                val repo = BabyRepository(dao)
+                assertEquals(false, repo.saveExistingBabyProfile(initial, "First", 1000L, "MIXED", true))
+                assertNull(dao.getBabyProfile())
+                dao.insertBabyProfile(initial)
+                dao.insertLog(unrelated)
+                assertEquals(false, repo.saveExistingBabyProfile(initial, "  ", 1000L, "MIXED", true))
+                assertEquals(initial, dao.getBabyProfile())
+                assertEquals(false, repo.saveExistingBabyProfile(initial, "Fixture", 1000L, "INVALID", true))
+                assertTrue(repo.saveExistingBabyProfile(initial, " Updated ", 2000L, "MIXED", false))
+                assertEquals(edited, dao.getBabyProfile())
+                assertEquals(false, repo.saveExistingBabyProfile(initial, "Stale", 1000L, "BREAST", true))
+                assertEquals(edited, dao.getBabyProfile())
+            } }
+            withDatabase(context, name) { db -> runBlocking {
+                assertEquals(edited, db.babyDao().getBabyProfile())
+                assertEquals(listOf(unrelated), db.babyDao().getAllLogs())
+            } }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
+    fun onlyOneConcurrentProfileEditFromSameSnapshotCanReplaceRow() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "profile-edit-race-" + UUID.randomUUID()
+        val initial = BabyProfile(name = "Fixture", birthDateTimestamp = 1000L, feedingType = "MIXED")
+        try {
+            withDatabase(context, name) { db -> runBlocking {
+                val dao = db.babyDao()
+                dao.insertBabyProfile(initial)
+                val repo = BabyRepository(dao)
+                val results = listOf(
+                    async(Dispatchers.IO) { repo.saveExistingBabyProfile(initial, "First", 2000L, "FORMULA", false) },
+                    async(Dispatchers.IO) { repo.saveExistingBabyProfile(initial, "Second", 3000L, "BREAST", true) }
+                ).awaitAll()
+                assertEquals(1, results.count { it })
+                val expected = if (results.first()) initial.copy(name = "First", birthDateTimestamp = 2000L, feedingType = "FORMULA", isMale = false)
+                    else initial.copy(name = "Second", birthDateTimestamp = 3000L, feedingType = "BREAST")
+                assertEquals(expected, dao.getBabyProfile())
+            } }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test
     fun confirmedGrowthDeleteRejectsChangedRowsAndPreservesOtherRowsAfterReopen() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "growth-delete-${UUID.randomUUID()}"

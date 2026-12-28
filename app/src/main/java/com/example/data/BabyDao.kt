@@ -17,6 +17,17 @@ interface BabyDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertInitialProfile(profile: BabyProfile): Long
 
+    @Update
+    suspend fun updateBabyProfile(profile: BabyProfile): Int
+
+    /** Replace only the exact existing profile the editor displayed; never insert. */
+    @Transaction
+    suspend fun saveExistingBabyProfile(expected: BabyProfile, name: String, birthDateMs: Long, feedingType: String, isMale: Boolean): Boolean {
+        if (expected.id != 1 || getBabyProfile() != expected || name.isBlank()) return false
+        if (feedingType !in setOf("BREAST", "FORMULA", "SOLIDS", "MIXED")) return false
+        return updateBabyProfile(expected.copy(name = name.trim(), birthDateTimestamp = birthDateMs, feedingType = feedingType, isMale = isMale)) == 1
+    }
+
     @Query("SELECT * FROM log_entries ORDER BY timestamp DESC")
     fun getLogsFlow(): Flow<List<LogEntry>>
 
