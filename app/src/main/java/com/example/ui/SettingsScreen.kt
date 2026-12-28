@@ -465,15 +465,27 @@ fun SettingsScreen(
                                     isLoading = true
                                     loadingText = "Pulizia in corso..."
                                     coroutineScope.launch {
-                                        val deleted = withContext(Dispatchers.IO) {
-                                            BackupService.cleanupOldBackups(context, 30)
+                                        try {
+                                            val result = withContext(Dispatchers.IO) {
+                                                BackupService.cleanupOldBackups(context, 30)
+                                            }
+                                            val message = when {
+                                                !result.inventoryConfirmed ->
+                                                    "Impossibile verificare la cartella dei backup. La pulizia non è confermata."
+                                                result.unconfirmedCount > 0 ->
+                                                    "Rimossi ${result.deletedCount} backup. ${result.unconfirmedCount} file non verificati o non rimossi: la pulizia è incompleta."
+                                                result.deletedCount > 0 ->
+                                                    "Rimossi ${result.deletedCount} file di backup obsoleti 🧹"
+                                                else -> "Nessun backup obsoleto da rimuovere ✨"
+                                            }
+                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, "Pulizia backup non confermata.", Toast.LENGTH_LONG).show()
+                                        } finally {
+                                            isLoading = false
                                         }
-                                        isLoading = false
-                                        Toast.makeText(
-                                            context,
-                                            if (deleted > 0) "Rimossi $deleted file di backup obsoleti 🧹" else "Nessun backup obsoleto da rimuovere ✨",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
                                     }
                                 }
                             )
