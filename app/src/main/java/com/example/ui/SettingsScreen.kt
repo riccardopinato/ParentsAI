@@ -52,7 +52,7 @@ import java.util.*
 fun SettingsScreen(
     profile: BabyProfile?,
     onBackClick: () -> Unit,
-    onUpdateProfile: (name: String, birthDateMs: Long, feedingType: String, isMale: Boolean) -> Unit
+    onUpdateProfile: suspend (BabyProfile, String, Long, String, Boolean) -> Boolean
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -70,6 +70,9 @@ fun SettingsScreen(
     var selectedBirthdate by remember(profile) { mutableStateOf(profile?.birthDateTimestamp ?: (System.currentTimeMillis() - 120L * 24 * 3600 * 1000)) }
     var feedingType by remember(profile) { mutableStateOf(profile?.feedingType ?: "MIXED") }
     var isMale by remember(profile) { mutableStateOf(profile?.isMale ?: true) }
+
+    var profileSaving by remember { mutableStateOf(false) }
+    var profileSaveFailed by remember(profile) { mutableStateOf(false) }
 
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.ITALIAN) }
 
@@ -153,6 +156,7 @@ fun SettingsScreen(
 
                             OutlinedTextField(
                                 value = babyName,
+                                enabled = !profileSaving,
                                 onValueChange = { babyName = it },
                                 label = { Text("Nome Bambino") },
                                 modifier = Modifier.fillMaxWidth().testTag("settings_baby_name_input"),
@@ -174,7 +178,7 @@ fun SettingsScreen(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                        .clickable {
+                                        .clickable(enabled = !profileSaving) {
                                             val calendar = Calendar.getInstance().apply { timeInMillis = selectedBirthdate }
                                             DatePickerDialog(
                                                 context,
@@ -250,7 +254,7 @@ fun SettingsScreen(
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                                                 )
-                                                .clickable { feedingType = type }
+                                                .clickable(enabled = !profileSaving) { feedingType = type }
                                                 .padding(vertical = 10.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -286,7 +290,7 @@ fun SettingsScreen(
                                             .background(
                                                 if (isMale) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
                                             )
-                                            .clickable { isMale = true }
+                                            .clickable(enabled = !profileSaving) { isMale = true }
                                             .padding(vertical = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -306,7 +310,7 @@ fun SettingsScreen(
                                             .background(
                                                 if (!isMale) Color(0xFFFF4081) else MaterialTheme.colorScheme.surfaceVariant
                                             )
-                                            .clickable { isMale = false }
+                                            .clickable(enabled = !profileSaving) { isMale = false }
                                             .padding(vertical = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -320,13 +324,34 @@ fun SettingsScreen(
                                 }
                             }
 
+                            if (profileSaveFailed) {
+                                Text("Salvataggio non confermato. Esci e verifica il profilo prima di riprovare.",
+                                    color = MaterialTheme.colorScheme.error)
+                            }
                             Button(
+                                enabled = profile != null && !profileSaving && !profileSaveFailed && babyName.isNotBlank(),
                                 onClick = {
-                                    if (babyName.trim().isEmpty()) {
-                                        Toast.makeText(context, "Il nome non può essere vuoto", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        onUpdateProfile(babyName.trim(), selectedBirthdate, feedingType, isMale)
-                                        Toast.makeText(context, "Profilo aggiornato con successo ✨", Toast.LENGTH_SHORT).show()
+                                    val expected = profile ?: return@Button
+                                    if (profileSaving || profileSaveFailed || babyName.isBlank()) return@Button
+                                    val submittedName = babyName.trim()
+                                    val submittedDate = selectedBirthdate
+                                    val submittedType = feedingType
+                                    val submittedSex = isMale
+                                    profileSaving = true
+                                    coroutineScope.launch {
+                                        try {
+                                            if (onUpdateProfile(expected, submittedName, submittedDate, submittedType, submittedSex)) {
+                                                Toast.makeText(context, "Profilo aggiornato con successo ✨", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                profileSaveFailed = true
+                                            }
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            profileSaveFailed = true
+                                        } finally {
+                                            profileSaving = false
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(12.dp),
@@ -334,7 +359,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = "Salva")
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Salva Profilo")
+                                Text(if (profileSaving) "Salvataggio…" else "Salva Profilo")
                             }
                         }
                     }
