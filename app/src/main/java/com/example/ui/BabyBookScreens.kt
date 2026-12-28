@@ -186,7 +186,6 @@ internal fun DiaryPhoto(key: String, description: String, modifier: Modifier = M
 // ==========================================
 // 1. GROWTH RECORD SCREEN WITH WHO PERCENTILES
 // ==========================================
-enum class ChartType { WEIGHT, HEIGHT, HEAD }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -201,6 +200,7 @@ fun GrowthScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingDeletion by remember { mutableStateOf<GrowthRecord?>(null) }
 
+    val measuredRecords = growthSeries(records, selectedChart)
     val birthDate = profile?.birthDateTimestamp ?: System.currentTimeMillis()
     val isMale = profile?.isMale ?: true
     val whoList = when (selectedChart) {
@@ -307,8 +307,8 @@ fun GrowthScreen(
 
             // Delta analysis and stats
             item {
-                val latest = records.lastOrNull()
-                val previous = if (records.size > 1) records[records.size - 2] else null
+                val latest = measuredRecords.lastOrNull()
+                val previous = measuredRecords.getOrNull(measuredRecords.size - 2)
 
                 if (latest != null) {
                     Card(
@@ -369,7 +369,7 @@ fun GrowthScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                     ) {
                         Text(
-                            "Nessun record inserito. Clicca il tasto '+' per registrare peso e altezza.",
+                            "Nessuna misurazione registrata per questo dato. Clicca il tasto '+' per aggiungerla.",
                             modifier = Modifier.padding(16.dp),
                             textAlign = TextAlign.Center,
                             fontSize = 14.sp
@@ -403,9 +403,9 @@ fun GrowthScreen(
                             Text(dateStr, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("⚖️ ${record.weightKg} kg", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("📏 ${record.heightCm} cm", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("🧠 ${record.headCircumferenceCm} cm", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("⚖️ ${growthMeasurementLabel(record.weightKg, "kg")}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("📏 ${growthMeasurementLabel(record.heightCm, "cm")}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("🧠 ${growthMeasurementLabel(record.headCircumferenceCm, "cm")}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (!record.note.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -439,6 +439,7 @@ fun GrowthScreen(
         var heightStr by remember { mutableStateOf("") }
         var headStr by remember { mutableStateOf("") }
         var noteStr by remember { mutableStateOf("") }
+        val measurements = parseGrowthMeasurements(weightStr, heightStr, headStr)
 
         Dialog(onDismissRequest = { showAddDialog = false }) {
             Card(
@@ -459,7 +460,7 @@ fun GrowthScreen(
                         value = weightStr,
                         onValueChange = { weightStr = it },
                         label = { Text("Peso (kg)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("weight_input")
                     )
@@ -468,7 +469,7 @@ fun GrowthScreen(
                         value = heightStr,
                         onValueChange = { heightStr = it },
                         label = { Text("Altezza (cm)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("height_input")
                     )
@@ -476,8 +477,8 @@ fun GrowthScreen(
                     OutlinedTextField(
                         value = headStr,
                         onValueChange = { headStr = it },
-                        label = { Text("Circonferenza Cranica (cm)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("Circonferenza cranica (cm, facoltativa)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("head_input")
                     )
@@ -500,12 +501,10 @@ fun GrowthScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
+                            enabled = measurements != null,
                             onClick = {
-                                val w = weightStr.toDoubleOrNull() ?: 0.0
-                                val h = heightStr.toDoubleOrNull() ?: 0.0
-                                val head = headStr.toDoubleOrNull() ?: 0.0
-                                if (w > 0.0 && h > 0.0) {
-                                    onAddRecord(System.currentTimeMillis(), w, h, head, noteStr)
+                                measurements?.let {
+                                    onAddRecord(System.currentTimeMillis(), it.weight, it.height, it.head, noteStr)
                                     showAddDialog = false
                                 }
                             },
@@ -637,11 +636,12 @@ fun PercentileChartCanvas(
         )
 
         // 4. Draw Baby's actual records
-        if (records.isNotEmpty()) {
+        val measuredRecords = growthSeries(records, chartType)
+        if (measuredRecords.isNotEmpty()) {
             val babyPath = Path()
             val points = mutableListOf<Offset>()
 
-            records.forEachIndexed { idx, record ->
+            measuredRecords.forEach { record ->
                 // calculate age in months for the record
                 val ageMonths = (((record.timestamp - birthTimestamp) / (30.4375 * 24.0 * 60.0 * 60.0 * 1000.0)).coerceAtLeast(0.0)).toFloat()
                 val value = when (chartType) {
@@ -652,13 +652,13 @@ fun PercentileChartCanvas(
 
                 val cx = getCanvasX(ageMonths)
                 val cy = getCanvasY(value)
-                points.add(Offset(cx, cy))
-
-                if (idx == 0) {
+                if (!cx.isFinite() || !cy.isFinite()) return@forEach
+                if (points.isEmpty()) {
                     babyPath.moveTo(cx, cy)
                 } else {
                     babyPath.lineTo(cx, cy)
                 }
+                points.add(Offset(cx, cy))
             }
 
             drawPath(
