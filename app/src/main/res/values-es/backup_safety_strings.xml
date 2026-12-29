@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_section_title">Exportar y revisar copias de seguridad</string>
+    <string name="backup_export_privacy_notice">La restauración no está disponible. La aplicación no protege los ZIP exportados con contraseña. Pueden contener datos y fotos del menor. Si los compartes, elige destinatarios de confianza.</string>
+    <string name="backup_cleanup_cache_scope">Intenta eliminar las copias de la caché de más de 30 días; no elimina posibles copias que tengan los destinatarios.</string>
+</resources>

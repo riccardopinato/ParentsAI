@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_section_title">Esporta e controlla backup</string>
+    <string name="backup_export_privacy_notice">Il ripristino non è disponibile. L’app non protegge gli ZIP esportati con una password: possono contenere dati e foto del bambino. Se li condividi, scegli solo destinatari fidati.</string>
+    <string name="backup_cleanup_cache_scope">Tenta di rimuovere dalla cache le copie più vecchie di 30 giorni; non elimina eventuali copie presso i destinatari.</string>
+</resources>
