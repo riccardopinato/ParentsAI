@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_section_title">Export and inspect backups</string>
+    <string name="backup_export_privacy_notice">Restore is unavailable. The app does not password-protect exported ZIP files. They may contain your child’s data and photos. If you share them, choose trusted recipients.</string>
+    <string name="backup_cleanup_cache_scope">Attempts to remove cached copies older than 30 days; does not delete any copies held by recipients.</string>
+</resources>

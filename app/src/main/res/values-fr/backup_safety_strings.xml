@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_section_title">Exporter et vérifier les sauvegardes</string>
+    <string name="backup_export_privacy_notice">La restauration est indisponible. L’application ne protège pas les ZIP exportés par un mot de passe. Ils peuvent contenir des données et des photos de votre enfant. Si vous les partagez, choisissez des destinataires de confiance.</string>
+    <string name="backup_cleanup_cache_scope">Tente de supprimer les copies du cache datant de plus de 30 jours ; ne supprime pas les éventuelles copies détenues par les destinataires.</string>
+</resources>

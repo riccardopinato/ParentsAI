@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_section_title">Exportar e verificar cópias de segurança</string>
+    <string name="backup_export_privacy_notice">O restauro não está disponível. A aplicação não protege os ZIP exportados com palavra-passe. Podem conter dados e fotos da criança. Se os partilhar, escolha destinatários de confiança.</string>
+    <string name="backup_cleanup_cache_scope">Tenta remover da cache as cópias com mais de 30 dias; não elimina eventuais cópias na posse dos destinatários.</string>
+</resources>

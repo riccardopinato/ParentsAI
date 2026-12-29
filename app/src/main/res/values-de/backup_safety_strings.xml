@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_export_section_title">Sicherungen exportieren und prüfen</string>
+    <string name="backup_export_privacy_notice">Die Wiederherstellung ist nicht verfügbar. Die App schützt exportierte ZIP-Dateien nicht mit einem Passwort. Sie können Daten und Fotos Ihres Kindes enthalten. Wenn Sie sie teilen, wählen Sie vertrauenswürdige Empfänger.</string>
+    <string name="backup_cleanup_cache_scope">Versucht, Cache-Kopien zu entfernen, die älter als 30 Tage sind; löscht keine Kopien bei Empfängern.</string>
+</resources>

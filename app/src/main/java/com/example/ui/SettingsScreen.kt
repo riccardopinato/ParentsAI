@@ -378,7 +378,7 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Text(
-                                text = "Backup e Ripristino 📦",
+                                text = stringResource(R.string.backup_export_section_title),
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -389,6 +389,12 @@ fun SettingsScreen(
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(bottom = 4.dp)
+                            )
+
+                            Text(
+                                text = stringResource(R.string.backup_export_privacy_notice),
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             // Backup Tile 1: Full Backup
@@ -458,7 +464,7 @@ fun SettingsScreen(
                             SettingsActionRow(
                                 icon = Icons.Default.Delete,
                                 title = "Pulisci backup vecchi",
-                                subtitle = "Rimuove i file di backup vecchi di oltre 30 giorni",
+                                subtitle = stringResource(R.string.backup_cleanup_cache_scope),
                                 iconContainerColor = MaterialTheme.colorScheme.errorContainer,
                                 iconColor = MaterialTheme.colorScheme.error,
                                 onClick = {
