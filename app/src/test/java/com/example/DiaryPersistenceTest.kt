@@ -11,6 +11,7 @@ import com.example.data.BabyProfile
 import com.example.data.BabyRepository
 import com.example.viewmodel.BabyViewModel
 import com.example.viewmodel.ProfileLoadState
+import com.example.viewmodel.DiaryLoadState
 import java.io.IOException
 import com.example.data.LogEntry
 import com.example.data.DiaryLogEdit
@@ -26,6 +27,8 @@ import kotlin.coroutines.CoroutineContext
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,57 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DiaryPersistenceTest {
+    @Test
+    fun failedDiaryReadNeverBecomesEmptyAndRetryRestoresStoredRows() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val name = "diary-read-failure-" + UUID.randomUUID()
+        val row = LogEntry(id = 74, type = "FEED", timestamp = 3000L, quantityMl = 90)
+        try {
+            val db = Room.databaseBuilder(app, BabyDatabase::class.java, name).build()
+            val dao = db.babyDao()
+            dao.insertLog(row)
+            val failure = CompletableDeferred<Unit>()
+            var reads = 0
+            val failing = object : BabyDao by dao {
+                override fun getLogsFlow() = flow {
+                    reads++
+                    if (reads == 1) {
+                        emit(listOf(row))
+                        failure.await()
+                        throw IOException("synthetic read failure")
+                    }
+                    emitAll(dao.getLogsFlow())
+                }
+            }
+            val model = BabyViewModel(app, BabyRepository(failing))
+            assertEquals(DiaryLoadState.Loading, model.diaryLoadState.value)
+            val subscription = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                model.diaryLoadState.collect { }
+            }
+            try {
+                val before = model.diaryLoadState.first { it is DiaryLoadState.Ready }
+                assertEquals(DiaryLoadState.Ready(listOf(row)), before)
+                failure.complete(Unit)
+                model.diaryLoadState.first { it == DiaryLoadState.Failed }
+                assertEquals(listOf(row), dao.getAllLogs())
+                model.retryDiaryLoad()
+                val recovered = model.diaryLoadState.first { it is DiaryLoadState.Ready }
+                assertEquals(DiaryLoadState.Ready(listOf(row)), recovered)
+                assertEquals(2, reads)
+                assertEquals(listOf(row), dao.getAllLogs())
+            } finally {
+                failure.complete(Unit)
+                subscription.cancel()
+                model.viewModelScope.cancel()
+                db.close()
+            }
+        } finally {
+            Dispatchers.resetMain()
+            app.deleteDatabase(name)
+        }
+    }
+
     @Test
     fun profileEditorRequiresExactExistingRowAndNeverOverwritesNewerChanges() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -740,7 +794,7 @@ class DiaryPersistenceTest {
             val reopened = BabyViewModel(application, BabyRepository(after.babyDao()))
             try {
                 assertEquals(saved, after.babyDao().getAllLogs().single())
-                assertEquals(emptyList<LogEntry>(), reopened.logEntries.value)
+                assertEquals(DiaryLoadState.Loading, reopened.diaryLoadState.value)
                 reopened.stopSleep(timestamp = stopAt).join()
                 assertEquals(
                     saved.copy(isSleepActive = false, sleepEndTime = stopAt, durationMins = 5),

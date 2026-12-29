@@ -5,4 +5,6 @@
     <string name="profile_save_unconfirmed">Enregistrement non confirmé. Réessayez.</string>
     <string name="profile_saving">Enregistrement…</string>
     <string name="profile_loading">Lecture du profil…</string>
+    <string name="diary_loading">Lecture du journal…</string>
+    <string name="diary_load_failed">Impossible de lire le journal. Les données n’ont pas pu être confirmées. Réessayez.</string>
 </resources>

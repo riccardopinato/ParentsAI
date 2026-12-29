@@ -5,4 +5,6 @@
     <string name="profile_save_unconfirmed">Speichern nicht bestätigt. Bitte erneut versuchen.</string>
     <string name="profile_saving">Wird gespeichert…</string>
     <string name="profile_loading">Profil wird gelesen…</string>
+    <string name="diary_loading">Tagebuch wird gelesen…</string>
+    <string name="diary_load_failed">Das Tagebuch konnte nicht gelesen werden. Die Daten konnten nicht bestätigt werden. Erneut versuchen.</string>
 </resources>
