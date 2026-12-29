@@ -38,6 +38,12 @@ sealed interface ProfileLoadState {
     data object Failed : ProfileLoadState
 }
 
+sealed interface DiaryLoadState {
+    data object Loading : DiaryLoadState
+    data class Ready(val entries: List<LogEntry>) : DiaryLoadState
+    data object Failed : DiaryLoadState
+}
+
 data class SleepWriteNotice(val sequence: Long, val message: String)
 
 private val photoWriteLock = Mutex()
@@ -76,8 +82,30 @@ class BabyViewModel internal constructor(
     private val _onboardingError = MutableStateFlow(false)
     val onboardingError = _onboardingError.asStateFlow()
 
-    val logEntries: StateFlow<List<LogEntry>> = repository.logEntries
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val diaryRetries = MutableStateFlow(0)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val diaryLoadState: StateFlow<DiaryLoadState> = diaryRetries.flatMapLatest {
+        repository.logEntries
+            .map<List<LogEntry>, DiaryLoadState> { DiaryLoadState.Ready(it) }
+            .onStart { emit(DiaryLoadState.Loading) }
+            .onCompletion { cause ->
+                if (cause == null) emit(DiaryLoadState.Failed)
+            }
+            .catch {
+                if (it is CancellationException) throw it
+                emit(DiaryLoadState.Failed)
+            }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000, replayExpirationMillis = 0),
+        DiaryLoadState.Loading
+    )
+
+    fun retryDiaryLoad() {
+        if (diaryLoadState.value == DiaryLoadState.Failed) {
+            diaryRetries.update { it + 1 }
+        }
+    }
 
     val routineItems: StateFlow<List<RoutineItem>> = repository.routineItems
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

@@ -74,6 +74,7 @@ import com.example.ui.AiUnavailableNotice
 import com.example.viewmodel.AiUiState
 import com.example.viewmodel.BabyViewModel
 import com.example.viewmodel.ProfileLoadState
+import com.example.viewmodel.DiaryLoadState
 import com.example.viewmodel.SleepWriteNotice
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -138,7 +139,9 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
         }
         return
     }
-    val logEntries by viewModel.logEntries.collectAsStateWithLifecycle()
+    val diaryLoadState by viewModel.diaryLoadState.collectAsStateWithLifecycle()
+    val diaryReady = diaryLoadState is DiaryLoadState.Ready
+    val logEntries = (diaryLoadState as? DiaryLoadState.Ready)?.entries.orEmpty()
     val routineItems by viewModel.routineItems.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
 
@@ -156,6 +159,13 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
     var showAddLogDialog by remember { mutableStateOf<String?>(null) } // "FEED", "SLEEP", "DIAPER", "PROFILE"
     var selectedLogForDetails by remember { mutableStateOf<LogEntry?>(null) }
     var showAiChatSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(diaryReady) {
+        if (!diaryReady) {
+            // Do not reopen an editor against an unconfirmed read after retry.
+            if (showAddLogDialog != "PROFILE") showAddLogDialog = null
+            selectedLogForDetails = null
+        }
+    }
     val sleepWriteNotice by viewModel.sleepWriteNotice.collectAsStateWithLifecycle()
     val sleepNoticeContext = LocalContext.current
     LaunchedEffect(sleepWriteNotice) {
@@ -362,7 +372,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                         when (currentSubScreen) {
                             SubScreen.NONE -> DashboardTab(
                                 profile = babyProfile,
-                                logs = logEntries,
+                                diaryState = diaryLoadState,
                                 routineItems = routineItems,
                                 dailyAdvice = dailyAdvice,
                                 patternInsight = patternInsight,
@@ -407,7 +417,9 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                             )
                         }
                     }
-                    HomeTab.REGISTRO -> RegistroTab(
+                    HomeTab.REGISTRO -> if (!diaryReady) {
+                        DiaryReadStatus(diaryLoadState, viewModel::retryDiaryLoad)
+                    } else RegistroTab(
                         logs = logEntries,
                         onLogClick = { selectedLogForDetails = it },
                         onDeleteLog = viewModel::deleteExistingLog,
@@ -422,16 +434,13 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                         onSelectedToolChange = { selectedToolInCopilota = it },
                         onResetState = { viewModel.resetAiState() }
                     )
-                    HomeTab.ABBONAMENTO -> PremiumTab(
-                        logs = logEntries,
-                        profile = babyProfile
-                    )
+                    HomeTab.ABBONAMENTO -> PremiumTab(profile = babyProfile)
                 }
             }
 
             // Dialogs
             val activeSleep = logEntries.currentSleepTimer()
-            when (showAddLogDialog) {
+            when (if (diaryReady || showAddLogDialog == "PROFILE") showAddLogDialog else null) {
                 "FEED" -> QuickFeedDialog(
                     onDismiss = { showAddLogDialog = null },
                     onSave = viewModel::persistQuickFeed,
@@ -482,7 +491,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                 )
             }
 
-            if (selectedLogForDetails != null) {
+            if (diaryReady && selectedLogForDetails != null) {
                 LogDetailsDialog(
                     log = selectedLogForDetails!!,
                     onDismiss = { selectedLogForDetails = null },
@@ -500,6 +509,30 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
         }
     }
 }
+}
+
+@Composable
+internal fun DiaryReadStatus(
+    state: DiaryLoadState,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxSize()
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp)
+        ) {
+            if (state == DiaryLoadState.Loading) {
+                CircularProgressIndicator()
+                Text(stringResource(R.string.diary_loading), Modifier.padding(top = 12.dp))
+            } else if (state == DiaryLoadState.Failed) {
+                Text(stringResource(R.string.diary_load_failed), modifier = Modifier.testTag("diary_read_failed"))
+                Button(onClick = onRetry, modifier = Modifier.testTag("diary_retry_button")) {
+                    Text(stringResource(R.string.profile_retry))
+                }
+            }
+        }
+    }
 }
 
 // ==========================================
@@ -1503,7 +1536,7 @@ private fun ShareSummaryCard(summary: DiaryDaySummary) {
 @Composable
 fun DashboardTab(
     profile: BabyProfile?,
-    logs: List<LogEntry>,
+    diaryState: DiaryLoadState,
     routineItems: List<RoutineItem>,
     dailyAdvice: String,
     patternInsight: String,
@@ -1518,15 +1551,18 @@ fun DashboardTab(
 ) {
     val context = LocalContext.current
     val sleepWriteNotice by viewModel.sleepWriteNotice.collectAsStateWithLifecycle()
+    val diaryReady = diaryState is DiaryLoadState.Ready
+    val logs = (diaryState as? DiaryLoadState.Ready)?.entries.orEmpty()
     var summaryTick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(diaryReady) {
+        if (!diaryReady) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(30_000L)
             summaryTick++
         }
     }
-    val summary = remember(logs, summaryTick) {
-        diaryDaySummary(logs, System.currentTimeMillis(), TimeZone.getDefault())
+    val summary = remember(logs, summaryTick, diaryReady) {
+        if (diaryReady) diaryDaySummary(logs, System.currentTimeMillis(), TimeZone.getDefault()) else null
     }
     LazyColumn(
         modifier = Modifier
@@ -1537,8 +1573,10 @@ fun DashboardTab(
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
 
-        // 1. Active Sleep Status Card
-        item {
+        // 1. Active Sleep Status Card (only after a confirmed diary read).
+        if (!diaryReady) item {
+            DiaryReadStatus(diaryState, viewModel::retryDiaryLoad, Modifier.fillMaxWidth())
+        } else item {
             ActiveTrackerCard(
                 profile = profile,
                 logs = logs,
@@ -1559,7 +1597,7 @@ fun DashboardTab(
         }
 
         // 3. Quick Actions Grid 2x2
-        item {
+        if (diaryReady) item {
             Text(
                 text = "Registrazione Rapida",
                 fontWeight = FontWeight.Bold,
@@ -1569,7 +1607,7 @@ fun DashboardTab(
             )
         }
 
-        item {
+        if (diaryReady) item {
             QuickActionsGrid2x2(
                 onFeedClick = { onAddLogClick("FEED") },
                 onSleepClick = { onAddLogClick("SLEEP") },
@@ -1578,18 +1616,14 @@ fun DashboardTab(
             )
         }
 
-        // 4. Progress Summary Card ("Il tuo riepilogo di oggi")
-        item {
-            ProgressSummaryCard(summary)
-        }
-
-        // 5. Explicit local diary summary sharing
-        item {
-            ShareSummaryCard(summary)
+        // 4–5. Summary and sharing require a confirmed diary read.
+        if (summary != null) {
+            item { ProgressSummaryCard(summary) }
+            item { ShareSummaryCard(summary) }
         }
 
         // 5b. Daily Advice Card (Consiglio del giorno with Ask a Question)
-        item {
+        if (diaryReady) item {
             DailyAdviceCard(
                 advice = dailyAdvice.ifEmpty { "Caricamento consiglio personalizzato..." },
                 onAskQuestionClick = onAskQuestionClick
@@ -1627,7 +1661,7 @@ fun DashboardTab(
         }
 
         // 9. PDF Weekly Report Generation Card
-        item {
+        if (diaryReady) item {
             WeeklyReportCard(
                 logs = logs,
                 milestones = milestones,
@@ -1654,7 +1688,7 @@ fun DashboardTab(
         }
 
         // 10. GenitoriAI Insight Card
-        item {
+        if (diaryReady) item {
             if (GeminiClient.enabled) {
                 GenitoriAiInsightCard(profile = profile, insight = patternInsight, onNavigateToCopilot = { onNavigateToCopilot("CRY") })
             }
@@ -3373,10 +3407,7 @@ fun AiResultView(
 // 4. ABBONAMENTO & CONDIVISIONE TAB
 // ==========================================
 @Composable
-fun PremiumTab(
-    logs: List<LogEntry>,
-    profile: BabyProfile?
-) {
+fun PremiumTab(profile: BabyProfile?) {
     var hasSimulatedUpgrade by remember { mutableStateOf(false) }
 
     Column(

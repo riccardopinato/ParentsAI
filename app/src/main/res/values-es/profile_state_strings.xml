@@ -5,4 +5,6 @@
     <string name="profile_save_unconfirmed">No se ha confirmado el guardado. Inténtalo de nuevo.</string>
     <string name="profile_saving">Guardando…</string>
     <string name="profile_loading">Leyendo el perfil…</string>
+    <string name="diary_loading">Leyendo el diario…</string>
+    <string name="diary_load_failed">No se puede leer el diario. No se pudieron confirmar los datos. Inténtalo de nuevo.</string>
 </resources>

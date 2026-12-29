@@ -5,4 +5,6 @@
     <string name="profile_save_unconfirmed">Profile save not confirmed. Try again.</string>
     <string name="profile_saving">Saving…</string>
     <string name="profile_loading">Reading profile…</string>
+    <string name="diary_loading">Reading diary…</string>
+    <string name="diary_load_failed">Unable to read the diary. The data could not be confirmed. Try again.</string>
 </resources>

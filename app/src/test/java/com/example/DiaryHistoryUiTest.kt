@@ -1,8 +1,12 @@
 package com.example
 
+import android.app.Application
 import android.app.DatePickerDialog
 import android.content.DialogInterface
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +20,11 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import com.example.data.LogEntry
+import com.example.data.BabyDatabase
+import com.example.data.BabyRepository
+import com.example.viewmodel.BabyViewModel
+import com.example.viewmodel.DiaryLoadState
+import kotlinx.coroutines.cancel
 import com.example.data.GrowthRecord
 import com.example.data.Milestone
 import com.example.ui.MilestoneDetailDialog
@@ -44,6 +53,53 @@ import java.util.GregorianCalendar
 @Config(sdk = [36])
 class DiaryHistoryUiTest {
     @get:Rule val composeTestRule = createComposeRule()
+
+    @Test
+    fun failedDiaryReadKeepsIndependentDashboardNavigation() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(app, BabyDatabase::class.java).build()
+        val model = BabyViewModel(app, BabyRepository(db.babyDao()))
+        val state = mutableStateOf<DiaryLoadState>(DiaryLoadState.Failed)
+        val independentRoutes = mutableListOf<SubScreen>()
+        try {
+            composeTestRule.setContent { MyApplicationTheme {
+                DashboardTab(
+                    profile = null,
+                    diaryState = state.value,
+                    routineItems = emptyList(),
+                    dailyAdvice = "",
+                    patternInsight = "",
+                    milestones = emptyList(),
+                    growthRecords = emptyList(),
+                    photoEntries = emptyList(),
+                    onAddLogClick = { error("unconfirmed diary action") },
+                    onNavigateToCopilot = {},
+                    onNavigateToSubScreen = { independentRoutes.add(it) },
+                    onAskQuestionClick = {},
+                    viewModel = model
+                )
+            } }
+            composeTestRule.onNodeWithTag("diary_retry_button").assertIsDisplayed()
+            for (tag in listOf("quick_feed", "quick_sleep", "quick_diaper", "quick_solid",
+                "progress_summary_card", "share_summary_card", "weekly_report_card")) {
+                composeTestRule.onNodeWithTag(tag).assertDoesNotExist()
+            }
+            for (tag in listOf("growth_preview_card", "last_milestone_card", "photo_book_preview_card")) {
+                composeTestRule.onNodeWithTag("dashboard_list").performScrollToNode(hasTestTag(tag))
+                composeTestRule.onNodeWithTag(tag).performClick()
+            }
+            composeTestRule.runOnIdle {
+                assertEquals(listOf(SubScreen.GROWTH, SubScreen.MILESTONES, SubScreen.PHOTO_BOOK), independentRoutes)
+                state.value = DiaryLoadState.Ready(emptyList())
+            }
+            composeTestRule.onNodeWithTag("dashboard_list").performScrollToNode(hasTestTag("quick_feed"))
+            composeTestRule.onNodeWithTag("quick_feed").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("diary_retry_button").assertDoesNotExist()
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+        }
+    }
 
     @Test
     fun milestoneDeleteRequiresExplicitConfirmationAndUsesDisplayedMemory() {

@@ -5,4 +5,6 @@
     <string name="profile_save_unconfirmed">Gravação não confirmada. Tente novamente.</string>
     <string name="profile_saving">A guardar…</string>
     <string name="profile_loading">A ler o perfil…</string>
+    <string name="diary_loading">A ler o diário…</string>
+    <string name="diary_load_failed">Não foi possível ler o diário. Não foi possível confirmar os dados. Tente novamente.</string>
 </resources>
