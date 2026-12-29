@@ -3,7 +3,16 @@ package com.example
 import android.app.Application
 import android.app.DatePickerDialog
 import android.content.DialogInterface
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -53,6 +62,82 @@ import java.util.GregorianCalendar
 @Config(sdk = [36])
 class DiaryHistoryUiTest {
     @get:Rule val composeTestRule = createComposeRule()
+
+    @Test
+    fun dashboardMeasurementPreviewShowsOnlyRecordedValuesAndOpensDetails() {
+        var opened = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            GrowthPreviewCard(latestWeight = 8.5, latestHeight = 71.0, latestHead = null,
+                onTap = { opened++ })
+        } }
+        composeTestRule.onNodeWithText("Misure registrate", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("8.5 kg", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("71.0 cm", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Non registrato", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("growth_preview_card").performClick()
+        composeTestRule.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    @Config(qualifiers = "w480dp-h800dp")
+    fun dashboardMeasurementPreviewStacksAtNarrowWidthWithNormalFont() {
+        assertStackedMeasurementPreview(widthDp = 280, fontScale = 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w480dp-h800dp")
+    fun dashboardMeasurementPreviewStacksAtLargeFontWithWideCard() {
+        // A 400dp outer card leaves 368dp after card padding: width alone
+        // does not activate the 300dp breakpoint.
+        assertStackedMeasurementPreview(widthDp = 400, fontScale = 2f)
+    }
+
+    @Test
+    @Config(qualifiers = "w480dp-h800dp")
+    fun dashboardMeasurementPreviewKeepsTwoColumnsAtWideWidthAndNormalFont() {
+        composeTestRule.setContent { MyApplicationTheme {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+                Column(Modifier.size(400.dp, 640.dp).verticalScroll(rememberScrollState())) {
+                    GrowthPreviewCard(latestWeight = null, latestHeight = 71.0, latestHead = 40.8,
+                        onTap = {})
+                }
+            }
+        } }
+        composeTestRule.onNodeWithTag("growth_primary_measurements_stacked", useUnmergedTree = true)
+            .assertDoesNotExist()
+        assertMeasurementValuesReachable()
+    }
+
+    private fun assertStackedMeasurementPreview(widthDp: Int, fontScale: Float) {
+        composeTestRule.setContent { MyApplicationTheme {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = fontScale)) {
+                Column(
+                    Modifier.size(widthDp.dp, 640.dp).verticalScroll(rememberScrollState())
+                ) {
+                    GrowthPreviewCard(
+                        latestWeight = null,
+                        latestHeight = 71.0,
+                        latestHead = 40.8,
+                        onTap = {}
+                    )
+                }
+            }
+        } }
+        composeTestRule.onNodeWithTag("growth_primary_measurements_stacked", useUnmergedTree = true)
+            .assertExists()
+        assertMeasurementValuesReachable()
+    }
+
+    private fun assertMeasurementValuesReachable() {
+        for (text in listOf("Misure registrate", "Peso", "Non registrato", "Altezza",
+            "71.0 cm", "Circonferenza cranica", "40.8 cm")) {
+            composeTestRule.onNodeWithText(text, useUnmergedTree = true)
+                .performScrollTo()
+                .assertIsDisplayed()
+        }
+    }
 
     @Test
     fun failedDiaryReadKeepsIndependentDashboardNavigation() {

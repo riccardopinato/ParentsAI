@@ -1705,47 +1705,106 @@ fun GrowthPreviewCard(
     latestHead: Double?,
     onTap: () -> Unit
 ) {
+    // Warm editorial palette scoped to this dashboard card only.
+    val ink = Color(0xFF542B38)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onTap)
             .testTag("growth_preview_card"),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBF5)),
+        border = BorderStroke(1.dp, Color(0xFFE6D8CA))
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("📈", fontSize = 22.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Crescita e Percentili", fontWeight = FontWeight.Black, fontSize = 16.sp)
-                }
-                Icon(Icons.Default.ChevronRight, contentDescription = "Dettagli")
+                Text(
+                    "Misure registrate",
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = ink
+                )
+                Icon(Icons.Default.ChevronRight, contentDescription = "Dettagli", tint = ink)
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Peso", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (latestWeight != null) "$latestWeight kg" else "--", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Altezza", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (latestHeight != null) "$latestHeight cm" else "--", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.secondary)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Cranio", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (latestHead != null) "$latestHead cm" else "--", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AccentPappa)
+            // Use the card's actual available width, not the device's screen width.
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stacked = maxWidth < 300.dp ||
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+                if (stacked) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().testTag("growth_primary_measurements_stacked"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DashboardMeasurementTile(
+                            label = "Peso",
+                            value = latestWeight?.let { "$it kg" },
+                            background = Color(0xFFF9E2D6),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DashboardMeasurementTile(
+                            label = "Altezza",
+                            value = latestHeight?.let { "$it cm" },
+                            background = Color(0xFFE3EBDB),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DashboardMeasurementTile(
+                            label = "Peso",
+                            value = latestWeight?.let { "$it kg" },
+                            background = Color(0xFFF9E2D6),
+                            modifier = Modifier.weight(1f)
+                        )
+                        DashboardMeasurementTile(
+                            label = "Altezza",
+                            value = latestHeight?.let { "$it cm" },
+                            background = Color(0xFFE3EBDB),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
+            DashboardMeasurementTile(
+                label = "Circonferenza cranica",
+                value = latestHead?.let { "$it cm" },
+                background = Color(0xFFF1E2E6),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
+    }
+}
+
+@Composable
+private fun DashboardMeasurementTile(
+    label: String,
+    value: String?,
+    background: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(background, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF62454A))
+        Text(
+            text = value ?: "Non registrato",
+            fontWeight = if (value == null) FontWeight.Medium else FontWeight.Bold,
+            fontSize = if (value == null) 14.sp else 22.sp,
+            color = Color(0xFF542B38)
+        )
     }
 }
 
