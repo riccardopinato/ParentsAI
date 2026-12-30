@@ -46,6 +46,15 @@ sealed interface DiaryLoadState {
 
 data class SleepWriteNotice(val sequence: Long, val message: String)
 
+// A separate receipt for a user-created memory. Identity prevents an old
+// screen's acknowledgement from clearing a later equal-looking result.
+sealed interface MilestoneWriteState {
+    data object Idle : MilestoneWriteState
+    class Saving : MilestoneWriteState
+    data class Saved(val attempt: Saving) : MilestoneWriteState
+    data class Unconfirmed(val attempt: Saving) : MilestoneWriteState
+}
+
 private val photoWriteLock = Mutex()
 
 class BabyViewModel internal constructor(
@@ -663,6 +672,15 @@ class BabyViewModel internal constructor(
     }
 
     // Milestones CRUD
+    private val _milestoneWriteState = MutableStateFlow<MilestoneWriteState>(MilestoneWriteState.Idle)
+    val milestoneWriteState = _milestoneWriteState.asStateFlow()
+
+    fun acknowledgeMilestoneWrite(receipt: MilestoneWriteState) {
+        if (receipt is MilestoneWriteState.Saved || receipt is MilestoneWriteState.Unconfirmed) {
+            _milestoneWriteState.compareAndSet(receipt, MilestoneWriteState.Idle)
+        }
+    }
+
     fun addMilestone(
         title: String,
         description: String?,
@@ -672,20 +690,35 @@ class BabyViewModel internal constructor(
         weightKg: Double? = null,
         heightCm: Double? = null,
         isAiSuggested: Boolean = false
-    ) {
-        viewModelScope.launch {
-            repository.insertMilestone(
-                Milestone(
-                    title = title,
-                    description = description,
-                    category = category,
-                    timestamp = timestamp,
-                    photoPaths = photoPaths,
-                    weightKg = weightKg,
-                    heightCm = heightCm,
-                    isAiSuggested = isAiSuggested
+    ): Job? {
+        if (title.isBlank()) return null
+        val attempt = MilestoneWriteState.Saving()
+        if (!_milestoneWriteState.compareAndSet(MilestoneWriteState.Idle, attempt)) return null
+        // The accepted write belongs to the ViewModel, not the dialog. A
+        // replacement screen cannot submit again while saving or unreviewed.
+        return viewModelScope.launch {
+            try {
+                repository.insertMilestone(
+                    Milestone(
+                        title = title,
+                        description = description,
+                        category = category,
+                        timestamp = timestamp,
+                        photoPaths = photoPaths,
+                        weightKg = weightKg,
+                        heightCm = heightCm,
+                        isAiSuggested = isAiSuggested
+                    )
                 )
-            )
+                _milestoneWriteState.compareAndSet(attempt, MilestoneWriteState.Saved(attempt))
+            } catch (e: CancellationException) {
+                _milestoneWriteState.compareAndSet(attempt, MilestoneWriteState.Unconfirmed(attempt))
+                throw e
+            } catch (_: Exception) {
+                // Commit outcome may be ambiguous. Do not retry an insert
+                // until the user has reviewed the local timeline.
+                _milestoneWriteState.compareAndSet(attempt, MilestoneWriteState.Unconfirmed(attempt))
+            }
         }
     }
 

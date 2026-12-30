@@ -149,6 +149,7 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
     val patternInsight by viewModel.patternInsight.collectAsStateWithLifecycle()
 
     val milestones by viewModel.milestones.collectAsStateWithLifecycle()
+    val milestoneWriteState by viewModel.milestoneWriteState.collectAsStateWithLifecycle()
     val growthRecords by viewModel.growthRecords.collectAsStateWithLifecycle()
     val photoEntries by viewModel.photoEntries.collectAsStateWithLifecycle()
 
@@ -402,7 +403,9 @@ fun MainScreen(viewModel: BabyViewModel = viewModel()) {
                                 onBackClick = { currentSubScreen = SubScreen.NONE },
                                 onAddMilestone = { t, d, c, ts, p, isSugg -> viewModel.addMilestone(t, d, c, ts, p, null, null, isSugg) },
                                 onDeleteMilestone = { viewModel.deleteMilestone(it) },
-                                onUpdateMilestone = { expected, edited -> viewModel.updateMilestone(expected, edited) }
+                                onUpdateMilestone = { expected, edited -> viewModel.updateMilestone(expected, edited) },
+                                writeState = milestoneWriteState,
+                                onAcknowledgeWrite = viewModel::acknowledgeMilestoneWrite
                             )
                             SubScreen.PHOTO_BOOK -> com.example.ui.PhotoBookScreen(
                                 photos = photoEntries,

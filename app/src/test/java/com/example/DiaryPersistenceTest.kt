@@ -10,6 +10,7 @@ import com.example.data.BabyDatabase
 import com.example.data.BabyProfile
 import com.example.data.BabyRepository
 import com.example.viewmodel.BabyViewModel
+import com.example.viewmodel.MilestoneWriteState
 import com.example.viewmodel.ProfileLoadState
 import com.example.viewmodel.DiaryLoadState
 import java.io.IOException
@@ -865,6 +866,77 @@ class DiaryPersistenceTest {
         } finally {
             database.close()
             application.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun newMilestoneAwaitsReceiptAndRejectsDuplicateUntilAcknowledged() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val db = Room.inMemoryDatabaseBuilder(app, BabyDatabase::class.java).build()
+        val dao = db.babyDao()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var attempts = 0
+        val delayed = object : BabyDao by dao {
+            override suspend fun insertMilestone(milestone: Milestone) {
+                attempts++
+                entered.complete(Unit)
+                release.await()
+                dao.insertMilestone(milestone)
+            }
+        }
+        val model = BabyViewModel(app, BabyRepository(delayed))
+        try {
+            val accepted = requireNotNull(model.addMilestone("First memory", "note", "MOTORIO", 1000L))
+            entered.await()
+            assertTrue(model.milestoneWriteState.value is MilestoneWriteState.Saving)
+            assertNull(model.addMilestone("First memory", "note", "MOTORIO", 1000L))
+            assertTrue(dao.getAllMilestones().isEmpty())
+            release.complete(Unit)
+            accepted.join()
+            val receipt = model.milestoneWriteState.value as MilestoneWriteState.Saved
+            assertEquals("First memory", dao.getAllMilestones().single().title)
+            assertNull(model.addMilestone("First memory", "note", "MOTORIO", 1000L))
+            model.acknowledgeMilestoneWrite(MilestoneWriteState.Saved(MilestoneWriteState.Saving()))
+            assertEquals(receipt, model.milestoneWriteState.value)
+            model.acknowledgeMilestoneWrite(receipt)
+            assertEquals(MilestoneWriteState.Idle, model.milestoneWriteState.value)
+            assertEquals(1, attempts)
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun ambiguousNewMilestoneCommitRetainsReceiptAndNeverBlindlyRepeats() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val db = Room.inMemoryDatabaseBuilder(app, BabyDatabase::class.java).build()
+        val dao = db.babyDao()
+        var attempts = 0
+        val uncertain = object : BabyDao by dao {
+            override suspend fun insertMilestone(milestone: Milestone) {
+                attempts++
+                dao.insertMilestone(milestone)
+                throw IOException("fixture lost insert receipt")
+            }
+        }
+        val model = BabyViewModel(app, BabyRepository(uncertain))
+        try {
+            requireNotNull(model.addMilestone("Only memory", null, "SOCIALE", 2000L)).join()
+            val receipt = model.milestoneWriteState.value as MilestoneWriteState.Unconfirmed
+            assertEquals("Only memory", dao.getAllMilestones().single().title)
+            assertNull(model.addMilestone("Only memory", null, "SOCIALE", 2000L))
+            assertEquals(1, attempts)
+            model.acknowledgeMilestoneWrite(receipt)
+            assertEquals(MilestoneWriteState.Idle, model.milestoneWriteState.value)
+        } finally {
+            model.viewModelScope.cancel()
+            db.close()
+            Dispatchers.resetMain()
         }
     }
 

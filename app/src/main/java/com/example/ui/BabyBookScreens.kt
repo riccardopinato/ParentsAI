@@ -55,6 +55,7 @@ import com.example.R
 import com.example.data.*
 import com.example.ui.theme.*
 import com.example.viewmodel.BabyViewModel
+import com.example.viewmodel.MilestoneWriteState
 import com.example.service.PhotoAlbumStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -766,10 +767,20 @@ fun MilestoneTimelineScreen(
     onBackClick: () -> Unit,
     onAddMilestone: (title: String, description: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit,
     onDeleteMilestone: suspend (Milestone) -> Boolean,
-    onUpdateMilestone: (Milestone, Milestone) -> Unit
+    onUpdateMilestone: (Milestone, Milestone) -> Unit,
+    writeState: MilestoneWriteState,
+    onAcknowledgeWrite: (MilestoneWriteState) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var selectedMilestoneForDetails by remember { mutableStateOf<Milestone?>(null) }
+
+    // Only the confirmed receipt may close a memory editor automatically.
+    LaunchedEffect(writeState, showAddDialog) {
+        if (showAddDialog && writeState is MilestoneWriteState.Saved) {
+            showAddDialog = false
+            onAcknowledgeWrite(writeState)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -784,42 +795,66 @@ fun MilestoneTimelineScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("add_milestone_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Nuovo Ricordo")
+            if (writeState == MilestoneWriteState.Idle) {
+                FloatingActionButton(
+                    onClick = { showAddDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("add_milestone_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Nuovo Ricordo")
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        if (milestones.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Crea una pietra miliare toccando il tasto +.")
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item { Spacer(modifier = Modifier.height(12.dp)) }
-                items(milestones) { item ->
-                    MilestoneTimelineItem(
-                        item = item,
-                        onClick = { selectedMilestoneForDetails = item }
-                    )
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (!showAddDialog && writeState != MilestoneWriteState.Idle) {
+                // A receipt survives rotation/navigation. Keep the actual timeline
+                // visible so the user can inspect it before acknowledging uncertainty.
+                Card(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        val confirmed = writeState is MilestoneWriteState.Saved
+                        when (writeState) {
+                            is MilestoneWriteState.Saving -> Text("Salvataggio in corso…")
+                            is MilestoneWriteState.Saved, is MilestoneWriteState.Unconfirmed -> {
+                                Text(if (confirmed) "Ricordo salvato" else "Salvataggio non confermato",
+                                    fontWeight = FontWeight.Bold)
+                                Text(if (confirmed) "Il ricordo è stato registrato." else "Controlla la cronologia sotto prima di un nuovo inserimento: il salvataggio potrebbe essere già avvenuto.")
+                                TextButton(
+                                    modifier = Modifier.testTag("milestone_write_ack"),
+                                    onClick = { onAcknowledgeWrite(writeState) }
+                                ) { Text(if (confirmed) "OK" else "Ho verificato la cronologia") }
+                            }
+                            MilestoneWriteState.Idle -> Unit
+                        }
+                    }
                 }
-                item { Spacer(modifier = Modifier.height(80.dp)) }
+            }
+            if (milestones.isEmpty()) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (writeState == MilestoneWriteState.Idle) "Crea una pietra miliare toccando il tasto +." else "Nessun ricordo visibile.")
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item { Spacer(modifier = Modifier.height(12.dp)) }
+                    items(milestones) { item ->
+                        MilestoneTimelineItem(
+                            item = item,
+                            onClick = { selectedMilestoneForDetails = item }
+                        )
+                    }
+                    item { Spacer(modifier = Modifier.height(80.dp)) }
+                }
             }
         }
     }
@@ -827,10 +862,8 @@ fun MilestoneTimelineScreen(
     if (showAddDialog) {
         AddMilestoneDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { t, d, c, ts, p, isSugg ->
-                onAddMilestone(t, d, c, ts, p, isSugg)
-                showAddDialog = false
-            }
+            onSave = onAddMilestone,
+            writeState = writeState
         )
     }
 
@@ -970,15 +1003,18 @@ fun MilestoneTimelineItem(item: Milestone, onClick: () -> Unit) {
 @Composable
 fun AddMilestoneDialog(
     onDismiss: () -> Unit,
-    onSave: (title: String, desc: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit
+    onSave: (title: String, desc: String?, category: String, timestamp: Long, photo: String, isSuggested: Boolean) -> Unit,
+    writeState: MilestoneWriteState
 ) {
+    val busy = writeState is MilestoneWriteState.Saving
+    val canEdit = writeState == MilestoneWriteState.Idle
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("MOTORIO") }
 
     val categories = listOf("MOTORIO", "COGNITIVO", "SOCIALE", "LINGUAGGIO")
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }) {
         Card(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -998,6 +1034,7 @@ fun AddMilestoneDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Nome Pietra Miliare (es. Primi passi)") },
+                    enabled = canEdit,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("milestone_title_input")
                 )
@@ -1006,6 +1043,7 @@ fun AddMilestoneDialog(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Racconto / Diario (opzionale)") },
+                    enabled = canEdit,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1018,6 +1056,7 @@ fun AddMilestoneDialog(
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = cat },
+                            enabled = canEdit,
                             label = { Text(cat) }
                         )
                     }
@@ -1025,24 +1064,35 @@ fun AddMilestoneDialog(
 
                 Text("Per le foto reali usa l'album fotografico.", fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (writeState is MilestoneWriteState.Unconfirmed) {
+                    Text("Salvataggio non confermato. Chiudi e controlla la cronologia prima di riprovare.",
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("milestone_write_error"))
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Annulla")
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { if (!busy) onDismiss() },
+                        modifier = Modifier.testTag("milestone_write_cancel")
+                    ) {
+                        Text(if (writeState is MilestoneWriteState.Unconfirmed) "Chiudi e verifica" else "Annulla")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
+                        enabled = canEdit && title.isNotBlank(),
                         onClick = {
-                            if (title.isNotBlank()) {
+                            if (canEdit && title.isNotBlank()) {
                                 onSave(title, description, selectedCategory, System.currentTimeMillis(), "", false)
                             }
                         },
+                        modifier = Modifier.testTag("milestone_write_save"),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text("Salva")
+                        Text(if (busy) "Salvataggio…" else "Salva")
                     }
                 }
             }
