@@ -37,6 +37,8 @@ import kotlinx.coroutines.cancel
 import com.example.data.GrowthRecord
 import com.example.data.Milestone
 import com.example.ui.MilestoneDetailDialog
+import com.example.ui.MilestoneTimelineScreen
+import com.example.viewmodel.MilestoneWriteState
 import kotlinx.coroutines.CompletableDeferred
 import com.example.ui.GrowthRecordDeleteDialog
 import com.example.ui.GrowthScreen
@@ -184,6 +186,67 @@ class DiaryHistoryUiTest {
             model.viewModelScope.cancel()
             db.close()
         }
+    }
+
+    @Test
+    fun newMilestoneEditorClosesOnlyOnConfirmedReceipt() {
+        val state = mutableStateOf<MilestoneWriteState>(MilestoneWriteState.Idle)
+        var calls = 0
+        val attempt = MilestoneWriteState.Saving()
+        composeTestRule.setContent { MyApplicationTheme {
+            MilestoneTimelineScreen(
+                milestones = emptyList(),
+                onBackClick = {},
+                onAddMilestone = { _, _, _, _, _, _ -> calls++; state.value = attempt },
+                onDeleteMilestone = { true },
+                onUpdateMilestone = { _, _ -> },
+                writeState = state.value,
+                onAcknowledgeWrite = { state.value = MilestoneWriteState.Idle }
+            )
+        } }
+        composeTestRule.onNodeWithTag("add_milestone_fab").performClick()
+        composeTestRule.onNodeWithTag("milestone_title_input").performTextInput("A memory")
+        composeTestRule.onNodeWithTag("milestone_write_save").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("milestone_write_save").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("milestone_write_cancel").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("milestone_title_input").assertIsDisplayed()
+        composeTestRule.runOnIdle {
+            assertEquals(1, calls)
+            state.value = MilestoneWriteState.Saved(attempt)
+        }
+        composeTestRule.onNodeWithTag("milestone_title_input").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("add_milestone_fab").assertIsDisplayed()
+    }
+
+    @Test
+    fun milestoneUnconfirmedReceiptRequiresTimelineReviewBeforeAnotherInsert() {
+        val state = mutableStateOf<MilestoneWriteState>(MilestoneWriteState.Idle)
+        val attempt = MilestoneWriteState.Saving()
+        var calls = 0
+        composeTestRule.setContent { MyApplicationTheme {
+            MilestoneTimelineScreen(
+                milestones = emptyList(),
+                onBackClick = {},
+                onAddMilestone = { _, _, _, _, _, _ -> calls++; state.value = attempt },
+                onDeleteMilestone = { true },
+                onUpdateMilestone = { _, _ -> },
+                writeState = state.value,
+                onAcknowledgeWrite = { state.value = MilestoneWriteState.Idle }
+            )
+        } }
+        composeTestRule.onNodeWithTag("add_milestone_fab").performClick()
+        composeTestRule.onNodeWithTag("milestone_title_input").performTextInput("Uncertain memory")
+        composeTestRule.onNodeWithTag("milestone_write_save").performScrollTo().performClick()
+        composeTestRule.runOnIdle {
+            assertEquals(1, calls)
+            state.value = MilestoneWriteState.Unconfirmed(attempt)
+        }
+        composeTestRule.onNodeWithTag("milestone_write_error").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("milestone_write_save").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("milestone_write_cancel").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("add_milestone_fab").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("milestone_write_ack").performClick()
+        composeTestRule.onNodeWithTag("add_milestone_fab").assertIsDisplayed()
     }
 
     @Test
